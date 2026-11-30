@@ -204,6 +204,10 @@ namespace Eidos
         private TextField inputField;
         private Button sendBtn;
         private Label activeStreamingLabel;
+        private Label activeSpeakerLabel;
+        private Label activeMetaLabel;
+        private bool activeBubbleSimulated = true;
+        private int activeBubbleLatencyMs = 0;
 
         private readonly Color panelBg = new Color(0.043f, 0.062f, 0.098f, 0.86f);
         private readonly Color popoverBg = new Color(0.048f, 0.070f, 0.114f, 0.96f);
@@ -868,10 +872,24 @@ namespace Eidos
 
         public Label BeginAgentMessage(EmotionState emotion, bool simulated, int latencyMs)
         {
+            activeBubbleSimulated = simulated;
+            activeBubbleLatencyMs = latencyMs;
             string meta = (simulated ? "SIM" : "LLM") + " • " + emotion.ToString().ToUpperInvariant() + " • " + latencyMs + "ms";
             Color accent = AffectiveCatalog.GetAccentColor(emotion);
-            activeStreamingLabel = AddTranscriptBubble("EIDOS-01", string.Empty, accent, new Color(0.06f, 0.10f, 0.17f, 0.92f), meta);
+            activeStreamingLabel = AddTranscriptBubble("EIDOS-01", string.Empty, accent, new Color(0.06f, 0.10f, 0.17f, 0.92f), meta, out activeSpeakerLabel, out activeMetaLabel);
             return activeStreamingLabel;
+        }
+
+        public void UpdateActiveAgentEmotion(EmotionState emotion)
+        {
+            if (activeSpeakerLabel != null)
+            {
+                activeSpeakerLabel.style.color = AffectiveCatalog.GetAccentColor(emotion);
+            }
+            if (activeMetaLabel != null)
+            {
+                activeMetaLabel.text = (activeBubbleSimulated ? "SIM" : "LLM") + " • " + emotion.ToString().ToUpperInvariant() + " • " + activeBubbleLatencyMs + "ms";
+            }
         }
 
         public void UpdateStreamingText(string partialText)
@@ -885,6 +903,8 @@ namespace Eidos
         {
             if (transcriptScroll != null) transcriptScroll.Clear();
             activeStreamingLabel = null;
+            activeSpeakerLabel = null;
+            activeMetaLabel = null;
         }
 
         public void SetBackendStatus(string message, bool isError)
@@ -1097,6 +1117,20 @@ namespace Eidos
 
         private Label AddTranscriptBubble(string speaker, string body, Color speakerColor, Color bubbleBg, string metaTag)
         {
+            return AddTranscriptBubble(speaker, body, speakerColor, bubbleBg, metaTag, out _, out _);
+        }
+
+        private Label AddTranscriptBubble(
+            string speaker,
+            string body,
+            Color speakerColor,
+            Color bubbleBg,
+            string metaTag,
+            out Label speakerLabelOut,
+            out Label metaLabelOut)
+        {
+            speakerLabelOut = null;
+            metaLabelOut = null;
             if (transcriptScroll == null) return null;
 
             VisualElement card = new VisualElement();
@@ -1121,6 +1155,7 @@ namespace Eidos
             sp.style.unityFontStyleAndWeight = FontStyle.Bold;
             sp.style.letterSpacing = 1.0f;
             sp.style.color = speakerColor;
+            speakerLabelOut = sp;
             top.Add(sp);
 
             if (!string.IsNullOrEmpty(metaTag))
@@ -1128,6 +1163,7 @@ namespace Eidos
                 Label meta = new Label(metaTag);
                 meta.style.fontSize = 8;
                 meta.style.color = textMuted;
+                metaLabelOut = meta;
                 top.Add(meta);
             }
             card.Add(top);

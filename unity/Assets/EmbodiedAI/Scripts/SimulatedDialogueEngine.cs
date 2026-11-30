@@ -15,7 +15,11 @@ namespace Eidos
             turnCount = 0;
         }
 
-        public ChatResponsePayload GenerateResponse(string userMessage, AffectSnapshotPayload currentAffect)
+        public ChatResponsePayload GenerateResponse(
+            string userMessage,
+            AffectSnapshotPayload currentAffect,
+            EmotionState? forcedEmotion = null,
+            GestureType? forcedGesture = null)
         {
             turnCount++;
             string raw = (userMessage ?? string.Empty).Trim();
@@ -144,7 +148,24 @@ namespace Eidos
                 reply = "That is an interesting prompt." + prevNote + " In simulated mode I match conversational intent to structured affective trajectories and co-speech gestures. Try asking about spacetime, affective modeling, real-time animation, or connect the live Python FastAPI backend for open-ended LLM reasoning.";
             }
 
-            if (currentAffect != null)
+            if (forcedEmotion.HasValue)
+            {
+                EmotionState lockedEm = forcedEmotion.Value;
+                if (emotion != lockedEm)
+                {
+                    reply = ApplyStimulusFraming(reply, lockedEm);
+                }
+                emotion = lockedEm;
+                if (forcedGesture.HasValue && forcedGesture.Value != GestureType.None)
+                {
+                    gesture = forcedGesture.Value;
+                }
+                Vector2 lockedCoords = AffectiveCatalog.GetDefaultCoordinates(lockedEm);
+                valence = lockedCoords.x;
+                arousal = lockedCoords.y;
+                intensity = 0.90f;
+            }
+            else if (currentAffect != null)
             {
                 valence = Mathf.Clamp(Mathf.Lerp(currentAffect.valence, valence, 0.78f), -1f, 1f);
                 arousal = Mathf.Clamp(Mathf.Lerp(currentAffect.arousal, arousal, 0.78f), -1f, 1f);
@@ -170,6 +191,28 @@ namespace Eidos
                 latency_ms = simulatedLatency,
                 memory_turns = turnCount
             };
+        }
+
+        private static string ApplyStimulusFraming(string reply, EmotionState emotion)
+        {
+            if (string.IsNullOrWhiteSpace(reply)) return reply;
+            switch (emotion)
+            {
+                case EmotionState.Joyful:
+                    return "Oh, I love that! " + reply;
+                case EmotionState.Surprised:
+                    return "Whoa\u2014wait a second! " + reply;
+                case EmotionState.Empathetic:
+                    return "I really hear you on that. " + reply;
+                case EmotionState.Thoughtful:
+                    return "Hmm... let me think through that carefully. " + reply;
+                case EmotionState.Skeptical:
+                    return "Hold on\u2014are we sure about that? " + reply;
+                case EmotionState.Curious:
+                    return "Ooh, let's unpack that! " + reply;
+                default:
+                    return reply;
+            }
         }
 
         private static bool MatchesAny(string text, params string[] needles)

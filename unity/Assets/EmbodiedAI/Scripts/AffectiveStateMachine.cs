@@ -28,6 +28,7 @@ namespace Eidos
         private float gestureDuration = 0f;
         private float gestureTargetWeight = 0f;
         private float idleTime = 0f;
+        private float stimulusBoostTimer = 0f;
 
         private float[] speechCadence = new float[0];
         private float speechProgress = 0f;
@@ -103,6 +104,25 @@ namespace Eidos
             ApplyAffectiveTurn(emotion, coords.x, coords.y, gesture, 0.88f, BuildDefaultCadence(18), 4.2f);
             Phase = AgentPhase.Idle;
             SpeechEnergy = 0f;
+            stimulusBoostTimer = 0.85f;
+        }
+
+        public void ApplyMidSpeechStimulus(
+            EmotionState emotion,
+            GestureType gesture,
+            float valence,
+            float arousal,
+            float remainingSeconds)
+        {
+            idleTime = 0f;
+            CurrentEmotion = emotion;
+            EmotionIntensity = 0.90f;
+            targetValence = Mathf.Clamp(valence, -1f, 1f);
+            targetArousal = Mathf.Clamp(arousal, -1f, 1f);
+            targetEngagement = Mathf.Clamp01(0.68f + Mathf.Abs(arousal) * 0.25f + 0.16f);
+            targetAccentColor = AffectiveCatalog.GetAccentColor(emotion);
+            stimulusBoostTimer = 0.85f;
+            TriggerGesture(gesture, Mathf.Max(2.2f, remainingSeconds), 0.94f);
         }
 
         public void TriggerGesture(GestureType gesture, float duration, float strength)
@@ -167,11 +187,17 @@ namespace Eidos
                 }
             }
 
-            float responseRate = Phase == AgentPhase.Thinking ? 3.2f : 2.6f;
+            if (stimulusBoostTimer > 0f)
+            {
+                stimulusBoostTimer = Mathf.Max(0f, stimulusBoostTimer - dt);
+            }
+
+            float responseRate = stimulusBoostTimer > 0f ? 5.2f : (Phase == AgentPhase.Thinking ? 3.2f : 2.6f);
+            float colorRate = stimulusBoostTimer > 0f ? 6.0f : 3.0f;
             Valence = Mathf.Lerp(Valence, targetValence, 1f - Mathf.Exp(-responseRate * dt));
             Arousal = Mathf.Lerp(Arousal, targetArousal, 1f - Mathf.Exp(-responseRate * dt));
             Engagement = Mathf.Lerp(Engagement, targetEngagement, 1f - Mathf.Exp(-2.2f * dt));
-            CurrentAccentColor = Color.Lerp(CurrentAccentColor, targetAccentColor, 1f - Mathf.Exp(-3.0f * dt));
+            CurrentAccentColor = Color.Lerp(CurrentAccentColor, targetAccentColor, 1f - Mathf.Exp(-colorRate * dt));
 
             if (ActiveGesture != GestureType.None)
             {

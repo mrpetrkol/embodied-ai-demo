@@ -107,7 +107,8 @@ namespace Eidos
             string userMessage,
             AffectSnapshotPayload currentAffect,
             int memoryTurnsAfter,
-            Action<bool, ChatResponsePayload, string> onComplete)
+            Action<bool, ChatResponsePayload, string> onComplete,
+            EmotionState? lockedEmotion = null)
         {
             string cleanedUrl = NormalizeChatCompletionsUrl(endpointUrl);
             string cleanedModel = string.IsNullOrWhiteSpace(model) ? "gpt-4o-mini" : model.Trim();
@@ -115,9 +116,12 @@ namespace Eidos
             string affectContext = currentAffect != null
                 ? " Current affect: emotion=" + currentAffect.emotion + ", valence=" + currentAffect.valence.ToString("F2") + ", arousal=" + currentAffect.arousal.ToString("F2") + "."
                 : string.Empty;
+            string lockContext = lockedEmotion.HasValue
+                ? " Active behavioral stimulus lock: respond with a distinctly " + AffectiveCatalog.ToWireEmotion(lockedEmotion.Value) + " tone, phrasing, and cadence, and set emotion=" + AffectiveCatalog.ToWireEmotion(lockedEmotion.Value) + "."
+                : string.Empty;
 
             List<DirectLlmMessage> msgs = new List<DirectLlmMessage>();
-            msgs.Add(new DirectLlmMessage { role = "system", content = DirectSystemPrompt + affectContext });
+            msgs.Add(new DirectLlmMessage { role = "system", content = DirectSystemPrompt + affectContext + lockContext });
             if (history != null)
             {
                 for (int i = 0; i < history.Count; i++) msgs.Add(history[i]);

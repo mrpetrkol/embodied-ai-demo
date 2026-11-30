@@ -25,11 +25,24 @@ namespace Eidos
         private int lastLatencyMs = 0;
         private bool externalSpeechDone = true;
         private bool isSpeakingTurn = false;
+        private bool activeAllowAudio = false;
         private bool stimulusLocked = false;
         private EmotionState lockedEmotion = EmotionState.Curious;
         private GestureType lockedGesture = GestureType.None;
+        private EmotionState activeEmotion = EmotionState.Curious;
+        private GestureType activeGesture = GestureType.Explain;
+        private EmotionState turnAutoEmotion = EmotionState.Curious;
+        private GestureType turnAutoGesture = GestureType.Explain;
+        private float turnAutoValence = 0.2f;
+        private float turnAutoArousal = 0.1f;
         private string activeFullText = string.Empty;
         private int activeRevealedChars = 0;
+        private int activeSpeechBaseCharOffset = 0;
+        private int activeLastReportedCharOffset = 0;
+        private float activeSpeechSegmentStartTime = 0f;
+        private float activeSpeechRate = 1f;
+        private float activeElapsed = 0f;
+        private float activeMaxVoiceDuration = 4f;
         private float activeValence = 0.2f;
         private float activeArousal = 0.1f;
         private Coroutine activeTurnRoutine;
@@ -110,8 +123,11 @@ namespace Eidos
             VoiceBridge?.Stop();
             externalSpeechDone = true;
             isSpeakingTurn = false;
+            activeAllowAudio = false;
             activeFullText = string.Empty;
             activeRevealedChars = 0;
+            activeSpeechBaseCharOffset = 0;
+            activeLastReportedCharOffset = 0;
             turnInFlight = false;
             lastLatencyMs = 0;
             localEngine.Reset();
@@ -151,32 +167,94 @@ namespace Eidos
                 VoiceBridge.Stop();
                 externalSpeechDone = true;
             }
-            else if (isSpeakingTurn && !string.IsNullOrWhiteSpace(activeFullText))
+            else if (isSpeakingTurn && activeAllowAudio && !string.IsNullOrWhiteSpace(activeFullText))
             {
-                string remaining = ExtractRemainingPhrase(activeFullText, activeRevealedChars);
-                if (!string.IsNullOrWhiteSpace(remaining))
-                {
-                    bool resumed = VoiceBridge.Speak(remaining, activeValence, activeArousal);
-                    externalSpeechDone = !resumed;
-                }
+                SpeakRemainingFromCurrentPosition();
             }
         }
 
-        private static string ExtractRemainingPhrase(string fullText, int revealedChars)
+        private int GetCurrentSpokenCharIndex()
         {
-            if (string.IsNullOrEmpty(fullText)) return string.Empty;
-            int idx = Mathf.Clamp(revealedChars, 0, fullText.Length);
-            if (idx >= fullText.Length - 2) return string.Empty;
-            while (idx > 0 && !char.IsWhiteSpace(fullText[idx - 1]))
+            if (string.IsNullOrEmpty(activeFullText)) return 0;
+            if (activeAllowAudio && VoiceBridge != null && VoiceBridge.VoiceEnabled && !externalSpeechDone)
+            {
+                if (activeLastReportedCharOffset > activeSpeechBaseCharOffset)
+                {
+                    return Mathf.Clamp(activeLastReportedCharOffset, 0, activeFullText.Length);
+                }
+                float segElapsed = Mathf.Max(0f, Time.time - activeSpeechSegmentStartTime);
+                int est = activeSpeechBaseCharOffset + Mathf.FloorToInt(segElapsed * 13.5f * Mathf.Clamp(activeSpeechRate, 0.70f, 1.40f));
+                return Mathf.Clamp(est, activeSpeechBaseCharOffset, activeFullText.Length);
+            }
+            return Mathf.Clamp(Mathf.Max(activeLastReportedCharOffset, activeRevealedChars), 0, activeFullText.Length);
+        }
+
+        private static int GetWordStartOffset(string fullText, int rawCharIndex)
+        {
+            if (string.IsNullOrEmpty(fullText)) return 0;
+            int idx = Mathf.Clamp(rawCharIndex, 0, fullText.Length);
+            while (idx > 0 && idx < fullText.Length && !char.IsWhiteSpace(fullText[idx - 1]))
             {
                 idx--;
             }
-            return fullText.Substring(idx).Trim();
+            while (idx < fullText.Length && char.IsWhiteSpace(fullText[idx]))
+            {
+                idx++;
+            }
+            return idx;
+        }
+
+        private void GetActiveNeuralTtsAuth(out string endpoint, out string apiKey)
+        {
+            if (transportMode == TransportMode.DirectByokLlm &&
+                !string.IsNullOrWhiteSpace(byokApiKey) &&
+                !string.IsNullOrWhiteSpace(WebVoiceBridge.ResolveOpenAiTtsUrl(byokEndpoint)))
+            {
+                endpoint = byokEndpoint;
+                apiKey = byokApiKey;
+                return;
+            }
+            endpoint = string.Empty;
+            apiKey = string.Empty;
+        }
+
+        private void SpeakRemainingFromCurrentPosition()
+        {
+            if (VoiceBridge == null || !VoiceBridge.VoiceEnabled || string.IsNullOrWhiteSpace(activeFullText)) return;
+            int spokenIdx = GetCurrentSpokenCharIndex();
+            int wordStart = GetWordStartOffset(activeFullText, spokenIdx);
+            if (wordStart >= activeFullText.Length - 2) return;
+
+            string remaining = activeFullText.Substring(wordStart).Trim();
+            if (string.IsNullOrWhiteSpace(remaining)) return;
+
+            WebVoiceBridge.GetEmotionProsody(activeEmotion, activeValence, activeArousal, out float rate, out _, out _);
+            activeSpeechBaseCharOffset = wordStart;
+            activeLastReportedCharOffset = wordStart;
+            activeSpeechSegmentStartTime = Time.time;
+            activeSpeechRate = rate;
+
+            float estDur = WebVoiceBridge.EstimateSpeechDuration(remaining, rate);
+            activeMaxVoiceDuration = Mathf.Max(activeMaxVoiceDuration, activeElapsed + estDur + 3.2f);
+
+            GetActiveNeuralTtsAuth(out string ttsEp, out string ttsKey);
+            bool started = VoiceBridge.Speak(remaining, activeEmotion, activeValence, activeArousal, ttsEp, ttsKey);
+            externalSpeechDone = !started;
         }
 
         public void OnExternalSpeechPulse(string unused)
         {
             StateMachine?.BoostSpeechPulse();
+        }
+
+        public void OnExternalSpeechProgress(string charIndexStr)
+        {
+            if (!isSpeakingTurn || string.IsNullOrEmpty(activeFullText)) return;
+            if (int.TryParse(charIndexStr, out int relOffset))
+            {
+                int globalOffset = Mathf.Clamp(activeSpeechBaseCharOffset + relOffset, activeLastReportedCharOffset, activeFullText.Length);
+                activeLastReportedCharOffset = globalOffset;
+            }
         }
 
         public void OnExternalSpeechEnded(string unused)
@@ -308,13 +386,61 @@ namespace Eidos
             stimulusLocked = locked;
             lockedEmotion = emotion;
             lockedGesture = gesture;
-            if (StateMachine != null)
+            if (StateMachine == null) return;
+
+            StateMachine.AffectLocked = locked;
+
+            if (isSpeakingTurn)
             {
-                StateMachine.AffectLocked = locked;
-                if (locked && !turnInFlight)
+                EmotionState targetEmotion;
+                GestureType targetGesture;
+                float targetV;
+                float targetA;
+                if (locked)
                 {
-                    StateMachine.TriggerStimulus(emotion, gesture);
+                    targetEmotion = emotion;
+                    targetGesture = gesture;
+                    Vector2 coords = AffectiveCatalog.GetDefaultCoordinates(emotion);
+                    targetV = coords.x;
+                    targetA = coords.y;
                 }
+                else
+                {
+                    targetEmotion = turnAutoEmotion;
+                    targetGesture = turnAutoGesture;
+                    targetV = turnAutoValence;
+                    targetA = turnAutoArousal;
+                }
+
+                activeEmotion = targetEmotion;
+                activeGesture = targetGesture;
+                activeValence = targetV;
+                activeArousal = targetA;
+
+                float remainingSec = Mathf.Max(2.2f, activeMaxVoiceDuration - activeElapsed);
+                StateMachine.ApplyMidSpeechStimulus(targetEmotion, targetGesture, targetV, targetA, remainingSec);
+                Hud?.UpdateActiveAgentEmotion(targetEmotion);
+
+                if (activeAllowAudio && VoiceBridge != null && VoiceBridge.VoiceEnabled)
+                {
+                    SpeakRemainingFromCurrentPosition();
+                }
+                return;
+            }
+
+            if (turnInFlight)
+            {
+                if (locked)
+                {
+                    Vector2 coords = AffectiveCatalog.GetDefaultCoordinates(emotion);
+                    StateMachine.ApplyMidSpeechStimulus(emotion, gesture, coords.x, coords.y, 4.0f);
+                }
+                return;
+            }
+
+            if (locked)
+            {
+                StateMachine.TriggerStimulus(emotion, gesture);
             }
         }
 
@@ -325,6 +451,8 @@ namespace Eidos
             Hud?.AppendUserMessage(userMessage);
             StateMachine?.SetPhase(AgentPhase.Thinking);
 
+            EmotionState? forcedEmotion = stimulusLocked ? (EmotionState?)lockedEmotion : null;
+            GestureType? forcedGesture = stimulusLocked ? (GestureType?)lockedGesture : null;
             ChatResponsePayload response = null;
 
             if (transportMode == TransportMode.PythonBackend && BackendClient != null)
@@ -357,7 +485,7 @@ namespace Eidos
                 else
                 {
                     Hud?.SetBackendStatus("Backend failed (" + errorMsg + ") — fell back to local engine.", true);
-                    response = localEngine.GenerateResponse(userMessage, StateMachine != null ? StateMachine.CreateSnapshot() : null);
+                    response = localEngine.GenerateResponse(userMessage, StateMachine != null ? StateMachine.CreateSnapshot() : null, forcedEmotion, forcedGesture);
                     yield return new WaitForSeconds(0.45f);
                 }
             }
@@ -368,7 +496,7 @@ namespace Eidos
                 if (string.IsNullOrWhiteSpace(byokApiKey) && !isLocalLoopback)
                 {
                     Hud?.SetBackendStatus("No BYOK API key entered — fell back to local engine.", true);
-                    response = localEngine.GenerateResponse(userMessage, StateMachine != null ? StateMachine.CreateSnapshot() : null);
+                    response = localEngine.GenerateResponse(userMessage, StateMachine != null ? StateMachine.CreateSnapshot() : null, forcedEmotion, forcedGesture);
                     yield return new WaitForSeconds(0.45f);
                 }
                 else
@@ -392,7 +520,8 @@ namespace Eidos
                             response = payload;
                             errorMsg = err;
                             finished = true;
-                        }));
+                        },
+                        forcedEmotion));
 
                     while (!finished) yield return null;
 
@@ -406,14 +535,14 @@ namespace Eidos
                     else
                     {
                         Hud?.SetBackendStatus("BYOK failed (" + errorMsg + ") — check key/CORS or use Python API.", true);
-                        response = localEngine.GenerateResponse(userMessage, StateMachine != null ? StateMachine.CreateSnapshot() : null);
+                        response = localEngine.GenerateResponse(userMessage, StateMachine != null ? StateMachine.CreateSnapshot() : null, forcedEmotion, forcedGesture);
                         yield return new WaitForSeconds(0.45f);
                     }
                 }
             }
             else
             {
-                response = localEngine.GenerateResponse(userMessage, StateMachine != null ? StateMachine.CreateSnapshot() : null);
+                response = localEngine.GenerateResponse(userMessage, StateMachine != null ? StateMachine.CreateSnapshot() : null, forcedEmotion, forcedGesture);
                 float thinkDelay = Mathf.Clamp(response.latency_ms / 1000f, 0.42f, 0.85f);
                 yield return new WaitForSeconds(thinkDelay);
             }
@@ -428,10 +557,15 @@ namespace Eidos
         {
             if (response == null) yield break;
 
-            EmotionState emotion = stimulusLocked ? lockedEmotion : AffectiveCatalog.ParseEmotion(response.emotion);
-            GestureType gesture = stimulusLocked ? lockedGesture : AffectiveCatalog.ParseGesture(response.gesture);
-            float valence = response.valence;
-            float arousal = response.arousal;
+            turnAutoEmotion = AffectiveCatalog.ParseEmotion(response.emotion);
+            turnAutoGesture = AffectiveCatalog.ParseGesture(response.gesture);
+            turnAutoValence = response.valence;
+            turnAutoArousal = response.arousal;
+
+            EmotionState emotion = stimulusLocked ? lockedEmotion : turnAutoEmotion;
+            GestureType gesture = stimulusLocked ? lockedGesture : turnAutoGesture;
+            float valence = turnAutoValence;
+            float arousal = turnAutoArousal;
             if (stimulusLocked)
             {
                 Vector2 coords = AffectiveCatalog.GetDefaultCoordinates(lockedEmotion);
@@ -445,15 +579,27 @@ namespace Eidos
             string fullText = response.reply ?? string.Empty;
             activeFullText = fullText;
             activeRevealedChars = 0;
+            activeEmotion = emotion;
+            activeGesture = gesture;
             activeValence = valence;
             activeArousal = arousal;
+            activeAllowAudio = speakAudio;
+            activeSpeechBaseCharOffset = 0;
+            activeLastReportedCharOffset = 0;
+            activeSpeechSegmentStartTime = Time.time;
+            activeElapsed = 0f;
             isSpeakingTurn = true;
 
-            bool usingVoice = speakAudio && VoiceBridge != null && VoiceBridge.Speak(fullText, valence, arousal);
+            WebVoiceBridge.GetEmotionProsody(emotion, valence, arousal, out float prosodyRate, out _, out _);
+            activeSpeechRate = prosodyRate;
+
+            GetActiveNeuralTtsAuth(out string ttsEp, out string ttsKey);
+            bool usingVoice = speakAudio && VoiceBridge != null && VoiceBridge.Speak(fullText, emotion, valence, arousal, ttsEp, ttsKey);
             externalSpeechDone = !usingVoice;
 
             float textDuration = Mathf.Clamp(fullText.Length * 0.042f, 2.4f, 8.0f);
-            float maxVoiceDuration = Mathf.Clamp(fullText.Length * 0.072f, 3.4f, 15.0f);
+            float estVoice = WebVoiceBridge.EstimateSpeechDuration(fullText, prosodyRate);
+            activeMaxVoiceDuration = Mathf.Clamp(estVoice + 3.0f, 3.6f, 26.0f);
 
             if (StateMachine != null)
             {
@@ -464,19 +610,19 @@ namespace Eidos
                     gesture,
                     response.intensity > 0f ? response.intensity : 0.78f,
                     response.speech_cadence,
-                    usingVoice ? maxVoiceDuration : textDuration);
+                    usingVoice ? activeMaxVoiceDuration : textDuration);
                 StateMachine.SetPhase(AgentPhase.Speaking);
             }
 
             Hud?.BeginAgentMessage(emotion, response.simulated, response.latency_ms);
 
-            float elapsed = 0f;
             int lastCharCount = -1;
-            while (elapsed < textDuration || (!externalSpeechDone && elapsed < maxVoiceDuration))
+            while (activeElapsed < textDuration || (!externalSpeechDone && activeElapsed < activeMaxVoiceDuration))
             {
-                elapsed += Time.deltaTime;
-                float textNorm = Mathf.Clamp01(elapsed / textDuration);
-                float speechNorm = Mathf.Clamp01(elapsed / (usingVoice ? maxVoiceDuration : textDuration));
+                activeElapsed += Time.deltaTime;
+                float textNorm = Mathf.Clamp01(activeElapsed / textDuration);
+                float speechSpan = !externalSpeechDone ? activeMaxVoiceDuration : textDuration;
+                float speechNorm = Mathf.Clamp01(activeElapsed / Mathf.Max(0.5f, speechSpan));
                 StateMachine?.UpdateSpeechProgress(speechNorm);
 
                 int chars = Mathf.Clamp(Mathf.CeilToInt(textNorm * fullText.Length), 0, fullText.Length);
@@ -490,6 +636,7 @@ namespace Eidos
             }
 
             isSpeakingTurn = false;
+            activeAllowAudio = false;
             activeRevealedChars = fullText.Length;
             Hud?.UpdateStreamingText(fullText);
             StateMachine?.UpdateSpeechProgress(1f);
