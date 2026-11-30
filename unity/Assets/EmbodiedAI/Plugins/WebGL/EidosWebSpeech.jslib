@@ -115,5 +115,27 @@ mergeInto(LibraryManager.library, {
     if ('speechSynthesis' in window) {
       try { window.speechSynthesis.cancel(); } catch (e) {}
     }
+  },
+  EidosOpenByokModal: function (endpointPtr, modelPtr, keyPtr) {
+    if (typeof window === 'undefined' || !window.__eidosDom) return;
+    window.__eidosDom.openByok(UTF8ToString(endpointPtr), UTF8ToString(modelPtr), UTF8ToString(keyPtr));
+  },
+  EidosCloseByokModal: function () {
+    if (typeof window === 'undefined' || !window.__eidosDom) return;
+    window.__eidosDom.closeByok();
+  },
+  EidosOpenDomField: function (fieldIdPtr, valuePtr, placeholderPtr, xPct, yPct, wPct, hPct, submitOnEnter) {
+    if (typeof window === 'undefined' || !window.__eidosDom) return;
+    window.__eidosDom.openField(
+      UTF8ToString(fieldIdPtr),
+      UTF8ToString(valuePtr),
+      UTF8ToString(placeholderPtr),
+      xPct, yPct, wPct, hPct,
+      submitOnEnter !== 0
+    );
+  },
+  EidosCloseDomField: function () {
+    if (typeof window === 'undefined' || !window.__eidosDom) return;
+    window.__eidosDom.closeField();
   }
 });

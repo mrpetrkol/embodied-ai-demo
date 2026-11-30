@@ -142,6 +142,7 @@ namespace Eidos
     {
         public UIDocument Document;
         public Font UiFont;
+        public WebDomBridge DomBridge;
 
         public event Action<string> OnSubmitMessage;
         public event Action OnUserTyping;
@@ -440,6 +441,7 @@ namespace Eidos
             backendUrlField.style.fontSize = 11f;
             StyleTextField(backendUrlField);
             backendUrlField.RegisterValueChangedCallback(evt => OnBackendUrlChanged?.Invoke(evt.newValue));
+            RegisterDomFieldProxy(backendUrlField, "backend_url", "http://localhost:8000", false);
             urlRow.Add(backendUrlField);
 
             Button pingBtn = CreateChipButton("Ping", () => OnPingBackendRequested?.Invoke(backendUrlField.value));
@@ -626,11 +628,81 @@ namespace Eidos
 
         private void SetByokPopoverOpen(bool open)
         {
+            if (DomBridge != null && DomBridge.IsWebRuntime)
+            {
+                byokPopoverOpen = open;
+                if (open)
+                {
+                    DomBridge.OpenByokModal(
+                        byokEndpointField != null ? byokEndpointField.value : "https://api.openai.com/v1/chat/completions",
+                        byokModelField != null ? byokModelField.value : "gpt-4o-mini",
+                        byokKeyField != null ? byokKeyField.value : string.Empty
+                    );
+                }
+                else
+                {
+                    DomBridge.CloseByokModal();
+                }
+                return;
+            }
             byokPopoverOpen = open;
             if (byokPopover != null)
             {
                 byokPopover.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
             }
+        }
+
+        public void ApplyExternalByokConfig(string endpoint, string model, string apiKey)
+        {
+            byokPopoverOpen = false;
+            if (byokEndpointField != null) byokEndpointField.SetValueWithoutNotify(endpoint ?? string.Empty);
+            if (byokModelField != null) byokModelField.SetValueWithoutNotify(model ?? string.Empty);
+            if (byokKeyField != null) byokKeyField.SetValueWithoutNotify(apiKey ?? string.Empty);
+            RefreshByokSummary(model, apiKey);
+        }
+
+        public void ApplyExternalFieldValue(string fieldId, string value)
+        {
+            if (fieldId == "chat" && inputField != null)
+            {
+                inputField.SetValueWithoutNotify(value ?? string.Empty);
+                if (!string.IsNullOrEmpty(value)) OnUserTyping?.Invoke();
+            }
+            else if (fieldId == "backend_url" && backendUrlField != null)
+            {
+                backendUrlField.SetValueWithoutNotify(value ?? string.Empty);
+                OnBackendUrlChanged?.Invoke(value ?? string.Empty);
+            }
+        }
+
+        public void SubmitExternalChat(string value)
+        {
+            if (inputField != null) inputField.SetValueWithoutNotify(string.Empty);
+            string trimmed = (value ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(trimmed))
+            {
+                OnSubmitMessage?.Invoke(trimmed);
+            }
+        }
+
+        private void RegisterDomFieldProxy(TextField field, string fieldId, string placeholder, bool submitOnEnter)
+        {
+            field.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (DomBridge == null || !DomBridge.IsWebRuntime) return;
+                Rect wb = field.worldBound;
+                VisualElement root = Document != null ? Document.rootVisualElement : null;
+                if (root == null || root.layout.width < 10f || root.layout.height < 10f) return;
+                Rect norm = new Rect(
+                    wb.x / root.layout.width,
+                    wb.y / root.layout.height,
+                    wb.width / root.layout.width,
+                    wb.height / root.layout.height
+                );
+                field.Blur();
+                DomBridge.OpenDomField(fieldId, field.value ?? string.Empty, placeholder, norm, submitOnEnter);
+                evt.StopPropagation();
+            }, TrickleDown.TrickleDown);
         }
 
         private void EmitByokConfig()
@@ -722,6 +794,7 @@ namespace Eidos
             inputField.style.height = 34;
             inputField.style.fontSize = 12;
             StyleTextField(inputField);
+            RegisterDomFieldProxy(inputField, "chat", "Ask EIDOS-01 anything...", true);
             inputField.RegisterValueChangedCallback(evt =>
             {
                 if (!string.IsNullOrEmpty(evt.newValue)) OnUserTyping?.Invoke();

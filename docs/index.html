@@ -6,6 +6,9 @@
   <link rel="icon" href="data:,">
   <title>EIDOS-01 — Embodied Affective Dialogue Prototype</title>
   <style>
+    * {
+      box-sizing: border-box;
+    }
     html, body {
       margin: 0;
       padding: 0;
@@ -13,7 +16,7 @@
       height: 100%;
       overflow: hidden;
       background: #090d16;
-      color: #e6eef9;
+      color: #eaf2fc;
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
     }
     #stage {
@@ -36,7 +39,7 @@
       justify-content: center;
       background: radial-gradient(circle at 50% 42%, #10192b 0%, #090d16 70%);
       transition: opacity 0.35s ease;
-      z-index: 10;
+      z-index: 40;
     }
     #loader.hidden {
       opacity: 0;
@@ -77,13 +80,154 @@
       border-radius: 8px;
       font-size: 12px;
       display: none;
-      z-index: 20;
+      z-index: 50;
+    }
+    #byok-popover {
+      position: absolute;
+      right: 324px;
+      bottom: 18px;
+      width: 356px;
+      max-width: calc(100vw - 36px);
+      background: rgba(12, 18, 29, 0.96);
+      border: 1px solid rgba(122, 97, 219, 0.58);
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(12px);
+      display: none;
+      z-index: 30;
+    }
+    #byok-popover.open {
+      display: block;
+    }
+    .pop-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .pop-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: #b8a3ff;
+    }
+    .pop-section {
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      color: #8fa6c4;
+      margin-bottom: 5px;
+    }
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .chip-btn {
+      background: rgba(20, 29, 44, 0.9);
+      color: #eaf2fc;
+      border: 1px solid rgba(82, 118, 168, 0.38);
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .chip-btn:hover {
+      background: rgba(34, 49, 74, 0.96);
+      border-color: rgba(114, 162, 224, 0.6);
+    }
+    .chip-btn.primary {
+      background: rgba(36, 118, 194, 0.94);
+      border-color: rgba(70, 162, 240, 0.7);
+      font-weight: 600;
+    }
+    .field-label {
+      display: block;
+      font-size: 11px;
+      color: #8fa6c4;
+      margin: 8px 0 4px;
+    }
+    .text-in {
+      width: 100%;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid rgba(82, 118, 168, 0.42);
+      background: #070b13;
+      color: #eef5ff;
+      font-size: 12.5px;
+      outline: none;
+    }
+    .text-in:focus {
+      border-color: #38b6ff;
+      box-shadow: 0 0 0 2px rgba(56, 182, 255, 0.2);
+    }
+    .key-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .key-row .text-in {
+      flex: 1;
+      min-width: 0;
+    }
+    .key-row .chip-btn {
+      height: 34px;
+      padding: 0 10px;
+      flex-shrink: 0;
+    }
+    .privacy-note {
+      margin-top: 10px;
+      font-size: 10.5px;
+      line-height: 1.4;
+      color: #8fa6c4;
+    }
+    #dom-field-overlay {
+      position: absolute;
+      display: none;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid #38b6ff;
+      background: #070b13;
+      color: #eef5ff;
+      font-size: 13px;
+      outline: none;
+      box-shadow: 0 0 0 2px rgba(56, 182, 255, 0.25);
+      z-index: 25;
     }
   </style>
 </head>
 <body>
   <div id="stage">
     <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <input id="dom-field-overlay" type="text" autocomplete="off" spellcheck="false" />
+    <div id="byok-popover" role="dialog" aria-label="BYOK LLM Configuration">
+      <div class="pop-head">
+        <span class="pop-title">BYOK LLM CONFIGURATION</span>
+        <button id="byok-done" class="chip-btn primary" type="button">Done</button>
+      </div>
+      <div class="pop-section">PROVIDER PRESETS</div>
+      <div class="preset-row">
+        <button class="chip-btn" type="button" data-preset="openai">OpenAI</button>
+        <button class="chip-btn" type="button" data-preset="openrouter">OpenRouter</button>
+        <button class="chip-btn" type="button" data-preset="groq">Groq</button>
+        <button class="chip-btn" type="button" data-preset="ollama">Ollama (Local)</button>
+      </div>
+      <label class="field-label" for="byok-endpoint">Endpoint URL (OpenAI-compatible)</label>
+      <input id="byok-endpoint" class="text-in" type="url" autocomplete="off" spellcheck="false" value="https://api.openai.com/v1/chat/completions" />
+      <label class="field-label" for="byok-model">Model</label>
+      <input id="byok-model" class="text-in" type="text" autocomplete="off" spellcheck="false" value="gpt-4o-mini" />
+      <label class="field-label" for="byok-key">API Key (optional for local Ollama)</label>
+      <div class="key-row">
+        <input id="byok-key" class="text-in" type="password" autocomplete="off" spellcheck="false" placeholder="Paste or type API key..." />
+        <button id="byok-vis" class="chip-btn" type="button">Show</button>
+        <button id="byok-clear" class="chip-btn" type="button">Clear</button>
+      </div>
+      <div class="privacy-note">
+        Key lives strictly in browser tab memory (never saved, logged, or bundled). For production deployments, use the Python API tab so credentials stay server-side.
+      </div>
+    </div>
     <div id="loader">
       <div class="brand">EIDOS-01</div>
       <div class="sub">LOADING WEBGL RUNTIME</div>
@@ -96,6 +240,148 @@
     const loader = document.getElementById("loader");
     const barFill = document.getElementById("bar-fill");
     const banner = document.getElementById("banner");
+    const byokPopover = document.getElementById("byok-popover");
+    const byokEndpoint = document.getElementById("byok-endpoint");
+    const byokModel = document.getElementById("byok-model");
+    const byokKey = document.getElementById("byok-key");
+    const byokVis = document.getElementById("byok-vis");
+    const byokClear = document.getElementById("byok-clear");
+    const byokDone = document.getElementById("byok-done");
+    const domField = document.getElementById("dom-field-overlay");
+
+    let unityInstanceRef = null;
+    let activeFieldId = null;
+    let activeSubmitOnEnter = false;
+
+    const presets = {
+      openai: ["https://api.openai.com/v1/chat/completions", "gpt-4o-mini"],
+      openrouter: ["https://openrouter.ai/api/v1/chat/completions", "openai/gpt-4o-mini"],
+      groq: ["https://api.groq.com/openai/v1/chat/completions", "llama-3.1-8b-instant"],
+      ollama: ["http://localhost:11434/v1/chat/completions", "llama3.2"]
+    };
+
+    function syncByokToUnity() {
+      if (!unityInstanceRef) return;
+      const payload = JSON.stringify({
+        endpoint: byokEndpoint.value || "",
+        model: byokModel.value || "",
+        api_key: byokKey.value || ""
+      });
+      unityInstanceRef.SendMessage("EidosSystem", "OnExternalByokConfigured", payload);
+    }
+
+    document.querySelectorAll("[data-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pair = presets[btn.dataset.preset];
+        if (!pair) return;
+        byokEndpoint.value = pair[0];
+        byokModel.value = pair[1];
+        syncByokToUnity();
+      });
+    });
+
+    [byokEndpoint, byokModel, byokKey].forEach((el) => {
+      el.addEventListener("input", syncByokToUnity);
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          syncByokToUnity();
+          byokPopover.classList.remove("open");
+          el.blur();
+        } else if (e.key === "Escape") {
+          byokPopover.classList.remove("open");
+          el.blur();
+        }
+      });
+    });
+
+    byokVis.addEventListener("click", () => {
+      const showing = byokKey.type === "text";
+      byokKey.type = showing ? "password" : "text";
+      byokVis.textContent = showing ? "Show" : "Hide";
+    });
+
+    byokClear.addEventListener("click", () => {
+      byokKey.value = "";
+      syncByokToUnity();
+      byokKey.focus();
+    });
+
+    byokDone.addEventListener("click", () => {
+      syncByokToUnity();
+      byokPopover.classList.remove("open");
+    });
+
+    function closeDomField() {
+      domField.style.display = "none";
+      domField.blur();
+      activeFieldId = null;
+      activeSubmitOnEnter = false;
+    }
+
+    domField.addEventListener("input", () => {
+      if (!unityInstanceRef || !activeFieldId) return;
+      unityInstanceRef.SendMessage(
+        "EidosSystem",
+        "OnExternalDomFieldChanged",
+        JSON.stringify({ field_id: activeFieldId, value: domField.value })
+      );
+    });
+
+    domField.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && activeSubmitOnEnter && activeFieldId) {
+        e.preventDefault();
+        const val = domField.value;
+        const fid = activeFieldId;
+        domField.value = "";
+        closeDomField();
+        if (unityInstanceRef) {
+          unityInstanceRef.SendMessage(
+            "EidosSystem",
+            "OnExternalDomFieldSubmitted",
+            JSON.stringify({ field_id: fid, value: val })
+          );
+        }
+      } else if (e.key === "Escape") {
+        closeDomField();
+      }
+    });
+
+    domField.addEventListener("blur", () => {
+      closeDomField();
+    });
+
+    window.__eidosDom = {
+      openByok: function (endpoint, model, key) {
+        closeDomField();
+        if (endpoint) byokEndpoint.value = endpoint;
+        if (model) byokModel.value = model;
+        byokKey.value = key || "";
+        byokPopover.classList.add("open");
+        setTimeout(() => { byokKey.focus(); }, 20);
+      },
+      closeByok: function () {
+        byokPopover.classList.remove("open");
+      },
+      openField: function (fieldId, currentValue, placeholder, xPct, yPct, wPct, hPct, submitOnEnter) {
+        activeFieldId = fieldId;
+        activeSubmitOnEnter = !!submitOnEnter;
+        domField.value = currentValue || "";
+        domField.placeholder = placeholder || "";
+        domField.style.left = (xPct * 100) + "%";
+        domField.style.top = (yPct * 100) + "%";
+        domField.style.width = (wPct * 100) + "%";
+        domField.style.height = (hPct * 100) + "%";
+        domField.style.display = "block";
+        setTimeout(() => {
+          domField.focus();
+          domField.setSelectionRange(domField.value.length, domField.value.length);
+        }, 10);
+      },
+      closeField: function () {
+        closeDomField();
+      }
+    };
 
     function showBanner(msg, type) {
       banner.textContent = msg;
@@ -108,22 +394,23 @@
 
     const config = {
       arguments: [],
-      dataUrl: "Build/docs.data.unityweb?v=5",
-      frameworkUrl: "Build/docs.framework.js.unityweb?v=5",
-      codeUrl: "Build/docs.wasm.unityweb?v=5",
+      dataUrl: "Build/docs.data.unityweb?v=6",
+      frameworkUrl: "Build/docs.framework.js.unityweb?v=6",
+      codeUrl: "Build/docs.wasm.unityweb?v=6",
       streamingAssetsUrl: "StreamingAssets",
       companyName: "Embodied AI Prototype",
       productName: "EIDOS-01",
-      productVersion: "1.0.4",
+      productVersion: "1.0.5",
       showBanner: showBanner
     };
 
     const script = document.createElement("script");
-    script.src = "Build/docs.loader.js?v=5";
+    script.src = "Build/docs.loader.js?v=6";
     script.onload = () => {
       createUnityInstance(canvas, config, (progress) => {
         barFill.style.width = Math.round(progress * 100) + "%";
-      }).then(() => {
+      }).then((instance) => {
+        unityInstanceRef = instance;
         loader.classList.add("hidden");
       }).catch((err) => {
         showBanner(String(err), "error");

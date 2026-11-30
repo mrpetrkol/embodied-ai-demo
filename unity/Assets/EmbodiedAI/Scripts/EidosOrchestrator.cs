@@ -12,6 +12,7 @@ namespace Eidos
         public EidosHudController Hud;
         public DialogueBackendClient BackendClient;
         public WebVoiceBridge VoiceBridge;
+        public WebDomBridge DomBridge;
 
         private readonly SimulatedDialogueEngine localEngine = new SimulatedDialogueEngine();
         private readonly List<DirectLlmMessage> byokHistory = new List<DirectLlmMessage>();
@@ -171,6 +172,62 @@ namespace Eidos
         public void OnExternalSpeechEnded(string unused)
         {
             externalSpeechDone = true;
+        }
+
+        public void OnExternalByokConfigured(string jsonPayload)
+        {
+            if (string.IsNullOrWhiteSpace(jsonPayload)) return;
+            try
+            {
+                ByokExternalConfigPayload cfg = JsonUtility.FromJson<ByokExternalConfigPayload>(jsonPayload);
+                if (cfg == null) return;
+                byokEndpoint = cfg.endpoint ?? string.Empty;
+                byokModel = cfg.model ?? string.Empty;
+                byokApiKey = cfg.api_key ?? string.Empty;
+                Hud?.ApplyExternalByokConfig(byokEndpoint, byokModel, byokApiKey);
+                if (transportMode == TransportMode.DirectByokLlm)
+                {
+                    Hud?.SetModeBadge(false, "byok:" + (string.IsNullOrWhiteSpace(byokModel) ? "llm" : byokModel));
+                    bool hasKey = !string.IsNullOrWhiteSpace(byokApiKey);
+                    Hud?.SetBackendStatus(
+                        hasKey
+                            ? "BYOK ready (key in RAM only, never saved). Send a message to test."
+                            : "Enter an API key (RAM only, never saved) or use a local Ollama URL.",
+                        false);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        public void OnExternalDomFieldChanged(string jsonPayload)
+        {
+            if (string.IsNullOrWhiteSpace(jsonPayload)) return;
+            try
+            {
+                DomFieldEventPayload ev = JsonUtility.FromJson<DomFieldEventPayload>(jsonPayload);
+                if (ev != null) Hud?.ApplyExternalFieldValue(ev.field_id, ev.value);
+            }
+            catch
+            {
+            }
+        }
+
+        public void OnExternalDomFieldSubmitted(string jsonPayload)
+        {
+            if (string.IsNullOrWhiteSpace(jsonPayload)) return;
+            try
+            {
+                DomFieldEventPayload ev = JsonUtility.FromJson<DomFieldEventPayload>(jsonPayload);
+                if (ev != null && ev.field_id == "chat")
+                {
+                    Hud?.SubmitExternalChat(ev.value);
+                }
+            }
+            catch
+            {
+            }
         }
 
         private void HandleTransportModeChanged(TransportMode mode)
