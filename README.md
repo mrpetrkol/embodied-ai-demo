@@ -143,7 +143,7 @@ In the EIDOS-01 UI (**Inference Transport** panel), switch to **Python API**, ve
 
 ## Current Limitations & Next Steps
 
-- **Speech & Lip-Sync**: Mouth motion is currently driven by a text-derived syllable/clause energy envelope (`speech_cadence`) rather than real-time neural TTS audio with phoneme/viseme alignment (e.g., Whisper/ElevenLabs/Piper + Oculus LipSync or ARKit blendshapes).
+- **Speech & Lip-Sync**: WebGL responses are spoken via a custom `.jslib` interop bridge (`WebVoiceBridge.cs` + `EidosWebSpeech.jslib`) driving the browser's Web Speech API with affect-modulated pitch and speaking rate (plus an automatic Web Audio formant fallback when browser voices are unavailable), toggled via **Voice: ON/OFF** in the header. Mouth motion uses word-boundary impulses and text-derived cadence rather than neural TTS with phoneme/viseme blendshape alignment.
 - **Character Fidelity**: Uses a stylized research humanoid armature with a procedural OLED visor rather than a high-resolution photorealistic head with FACS blendshapes, keeping WebGL bundle size small and expressive readability high.
 - **Streaming Transport**: Unity currently communicates over request/response REST (`POST /api/chat`) and simulates progressive text reveal; production low-latency installations (such as Digital Einstein at live events) would upgrade to WebSocket / Server-Sent Events streaming for sub-500 ms time-to-first-audio.
 - **Browser Mixed-Content Note**: When hosted over HTTPS on GitHub Pages, browsers allow connecting to `http://localhost:8000` on loopback, while remote backends require HTTPS.

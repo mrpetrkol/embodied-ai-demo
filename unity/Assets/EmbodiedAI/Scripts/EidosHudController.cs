@@ -147,6 +147,7 @@ namespace Eidos
         public event Action OnUserTyping;
         public event Action OnResetConversation;
         public event Action OnResetCamera;
+        public event Action<bool> OnVoiceToggled;
         public event Action<bool, string> OnBackendSettingsChanged;
         public event Action<string> OnPingBackendRequested;
         public event Action<EmotionState, GestureType> OnStimulusRequested;
@@ -156,7 +157,8 @@ namespace Eidos
         private int hoveredPanels = 0;
         private bool telemetryExpanded = true;
         private bool backendModeEnabled = false;
-
+        private bool voiceEnabled = true;
+        private Button voiceToggleBtn;
         private Label modeBadgeLabel;
         private VisualElement modeBadgePill;
         private Label phasePillLabel;
@@ -301,11 +303,15 @@ namespace Eidos
             phasePill.Add(phasePillLabel);
             header.Add(phasePill);
 
+            voiceToggleBtn = CreateChipButton("Voice: ON", ToggleVoice);
+            voiceToggleBtn.style.marginBottom = 0;
+            voiceToggleBtn.style.marginRight = 6;
+            header.Add(voiceToggleBtn);
+
             Button resetCamBtn = CreateChipButton("Reset View", () => OnResetCamera?.Invoke());
             resetCamBtn.style.marginBottom = 0;
             resetCamBtn.style.marginRight = 0;
             header.Add(resetCamBtn);
-
             root.Add(header);
         }
 
@@ -661,6 +667,16 @@ namespace Eidos
             backendModeBtn.style.backgroundColor = backendModeEnabled
                 ? new Color(0.10f, 0.56f, 0.44f, 0.92f)
                 : cardBg;
+        }
+
+        private void ToggleVoice()
+        {
+            voiceEnabled = !voiceEnabled;
+            if (voiceToggleBtn != null)
+            {
+                voiceToggleBtn.text = voiceEnabled ? "Voice: ON" : "Voice: OFF";
+            }
+            OnVoiceToggled?.Invoke(voiceEnabled);
         }
 
         private void ToggleTelemetry()

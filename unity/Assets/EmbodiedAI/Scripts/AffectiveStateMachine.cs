@@ -114,6 +114,14 @@ namespace Eidos
             speechProgress = Mathf.Clamp01(normalizedProgress);
         }
 
+        public void BoostSpeechPulse()
+        {
+            if (Phase == AgentPhase.Speaking)
+            {
+                SpeechEnergy = Mathf.Clamp01(Mathf.Max(SpeechEnergy, 0.90f));
+            }
+        }
+
         public AffectSnapshotPayload CreateSnapshot()
         {
             return new AffectSnapshotPayload

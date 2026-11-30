@@ -10,12 +10,14 @@ namespace Eidos
         public StudioStageController StageController;
         public EidosHudController Hud;
         public DialogueBackendClient BackendClient;
+        public WebVoiceBridge VoiceBridge;
 
         private readonly SimulatedDialogueEngine localEngine = new SimulatedDialogueEngine();
         private string sessionId;
         private bool useBackend = false;
         private bool turnInFlight = false;
         private int lastLatencyMs = 0;
+        private bool externalSpeechDone = true;
         private Coroutine activeTurnRoutine;
 
         private void Start()
@@ -33,6 +35,7 @@ namespace Eidos
                 Hud.OnUserTyping += HandleUserTyping;
                 Hud.OnResetConversation += HandleResetConversation;
                 Hud.OnResetCamera += HandleResetCamera;
+                Hud.OnVoiceToggled += HandleVoiceToggled;
                 Hud.OnBackendSettingsChanged += HandleBackendSettingsChanged;
                 Hud.OnPingBackendRequested += HandlePingBackend;
                 Hud.OnStimulusRequested += HandleStimulusRequested;
@@ -66,7 +69,7 @@ namespace Eidos
                 latency_ms = 0,
                 memory_turns = 0
             };
-            yield return StartCoroutine(PlayResponseSequence(intro));
+            yield return StartCoroutine(PlayResponseSequence(intro, false));
         }
 
         private void HandleUserTyping()
@@ -88,6 +91,8 @@ namespace Eidos
         private void HandleResetConversation()
         {
             if (activeTurnRoutine != null) StopCoroutine(activeTurnRoutine);
+            VoiceBridge?.Stop();
+            externalSpeechDone = true;
             turnInFlight = false;
             lastLatencyMs = 0;
             localEngine.Reset();
@@ -108,6 +113,29 @@ namespace Eidos
         private void HandleResetCamera()
         {
             if (StageController != null) StageController.ResetView();
+        }
+
+        private void HandleVoiceToggled(bool enabled)
+        {
+            if (VoiceBridge != null)
+            {
+                VoiceBridge.VoiceEnabled = enabled;
+                if (!enabled)
+                {
+                    VoiceBridge.Stop();
+                    externalSpeechDone = true;
+                }
+            }
+        }
+
+        public void OnExternalSpeechPulse(string unused)
+        {
+            StateMachine?.BoostSpeechPulse();
+        }
+
+        public void OnExternalSpeechEnded(string unused)
+        {
+            externalSpeechDone = true;
         }
 
         private void HandleBackendSettingsChanged(bool enabled, string url)
@@ -204,13 +232,13 @@ namespace Eidos
                 yield return new WaitForSeconds(thinkDelay);
             }
 
-            yield return StartCoroutine(PlayResponseSequence(response));
+            yield return StartCoroutine(PlayResponseSequence(response, true));
 
             turnInFlight = false;
             Hud?.SetInputEnabled(true);
         }
 
-        private IEnumerator PlayResponseSequence(ChatResponsePayload response)
+        private IEnumerator PlayResponseSequence(ChatResponsePayload response, bool speakAudio)
         {
             if (response == null) yield break;
 
@@ -221,7 +249,13 @@ namespace Eidos
             Hud?.SetModeBadge(response.simulated, response.provider);
 
             string fullText = response.reply ?? string.Empty;
-            float speakDuration = Mathf.Clamp(fullText.Length * 0.026f, 1.8f, 6.2f);
+            bool usingVoice = speakAudio && VoiceBridge != null && VoiceBridge.Speak(fullText, response.valence, response.arousal);
+            externalSpeechDone = !usingVoice;
+
+            float textDuration = usingVoice
+                ? Mathf.Clamp(fullText.Length * 0.036f, 2.2f, 7.2f)
+                : Mathf.Clamp(fullText.Length * 0.026f, 1.8f, 6.2f);
+            float maxVoiceDuration = Mathf.Clamp(fullText.Length * 0.068f, 3.2f, 14.0f);
 
             if (StateMachine != null)
             {
@@ -232,7 +266,7 @@ namespace Eidos
                     gesture,
                     response.intensity > 0f ? response.intensity : 0.78f,
                     response.speech_cadence,
-                    speakDuration);
+                    usingVoice ? maxVoiceDuration : textDuration);
                 StateMachine.SetPhase(AgentPhase.Speaking);
             }
 
@@ -240,13 +274,14 @@ namespace Eidos
 
             float elapsed = 0f;
             int lastCharCount = -1;
-            while (elapsed < speakDuration)
+            while (elapsed < textDuration || (!externalSpeechDone && elapsed < maxVoiceDuration))
             {
                 elapsed += Time.deltaTime;
-                float norm = Mathf.Clamp01(elapsed / speakDuration);
-                StateMachine?.UpdateSpeechProgress(norm);
+                float textNorm = Mathf.Clamp01(elapsed / textDuration);
+                float speechNorm = Mathf.Clamp01(elapsed / (usingVoice ? maxVoiceDuration : textDuration));
+                StateMachine?.UpdateSpeechProgress(speechNorm);
 
-                int chars = Mathf.Clamp(Mathf.CeilToInt(norm * fullText.Length), 0, fullText.Length);
+                int chars = Mathf.Clamp(Mathf.CeilToInt(textNorm * fullText.Length), 0, fullText.Length);
                 if (chars != lastCharCount)
                 {
                     lastCharCount = chars;
