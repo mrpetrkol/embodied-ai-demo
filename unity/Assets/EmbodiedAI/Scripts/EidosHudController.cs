@@ -13,7 +13,7 @@ namespace Eidos
 
         public CircumplexPlotElement()
         {
-            style.height = 102;
+            style.height = 114;
             style.width = Length.Percent(100);
             style.backgroundColor = new Color(0.03f, 0.045f, 0.075f, 0.92f);
             style.borderTopLeftRadius = 8;
@@ -29,14 +29,14 @@ namespace Eidos
             style.borderRightColor = border;
             style.borderTopColor = border;
             style.borderBottomColor = border;
-            style.marginTop = 5;
-            style.marginBottom = 6;
+            style.marginTop = 6;
+            style.marginBottom = 7;
             style.overflow = Overflow.Hidden;
 
-            AddQuadrantLabel("ALERT", 6, 3, true, true);
-            AddQuadrantLabel("JOYFUL", 6, 3, false, true);
-            AddQuadrantLabel("SKEPTICAL", 6, 3, true, false);
-            AddQuadrantLabel("CALM", 6, 3, false, false);
+            AddQuadrantLabel("ALERT", 6, 4, true, true);
+            AddQuadrantLabel("JOYFUL", 6, 4, false, true);
+            AddQuadrantLabel("SKEPTICAL", 6, 4, true, false);
+            AddQuadrantLabel("CALM", 6, 4, false, false);
 
             generateVisualContent += OnGenerateVisualContent;
         }
@@ -158,6 +158,7 @@ namespace Eidos
 
         private int hoveredPanels = 0;
         private bool telemetryExpanded = true;
+        private bool byokPopoverOpen = false;
         private TransportMode currentTransportMode = TransportMode.LocalDemo;
         private bool voiceEnabled = true;
 
@@ -185,7 +186,9 @@ namespace Eidos
         private Button backendModeBtn;
         private Button byokModeBtn;
         private VisualElement pythonConfigBox;
-        private VisualElement byokConfigBox;
+        private VisualElement byokSummaryBox;
+        private Label byokSummaryLabel;
+        private VisualElement byokPopover;
         private TextField backendUrlField;
         private TextField byokEndpointField;
         private TextField byokModelField;
@@ -197,9 +200,10 @@ namespace Eidos
         private Button sendBtn;
         private Label activeStreamingLabel;
 
-        private readonly Color panelBg = new Color(0.043f, 0.062f, 0.098f, 0.84f);
-        private readonly Color cardBg = new Color(0.072f, 0.102f, 0.156f, 0.78f);
-        private readonly Color borderColor = new Color(0.32f, 0.46f, 0.66f, 0.30f);
+        private readonly Color panelBg = new Color(0.043f, 0.062f, 0.098f, 0.86f);
+        private readonly Color popoverBg = new Color(0.048f, 0.070f, 0.114f, 0.96f);
+        private readonly Color cardBg = new Color(0.072f, 0.102f, 0.156f, 0.82f);
+        private readonly Color borderColor = new Color(0.32f, 0.46f, 0.66f, 0.34f);
         private readonly Color textPrimary = new Color(0.92f, 0.95f, 0.99f, 1f);
         private readonly Color textMuted = new Color(0.56f, 0.67f, 0.81f, 1f);
         private readonly Color ethBlue = new Color(0.18f, 0.68f, 0.98f, 1f);
@@ -227,6 +231,7 @@ namespace Eidos
 
             BuildTopHeader(root);
             BuildTelemetryDrawer(root);
+            BuildByokPopover(root);
             BuildDialogueDock(root);
             SetModeBadge(true, "local_rule_engine");
         }
@@ -335,7 +340,7 @@ namespace Eidos
             panel.style.paddingLeft = 12;
             panel.style.paddingRight = 12;
             panel.style.paddingTop = 9;
-            panel.style.paddingBottom = 10;
+            panel.style.paddingBottom = 11;
             RegisterHoverGuard(panel);
 
             VisualElement topRow = new VisualElement();
@@ -375,7 +380,7 @@ namespace Eidos
             stimHeader.style.fontSize = 9;
             stimHeader.style.letterSpacing = 1.1f;
             stimHeader.style.color = textMuted;
-            stimHeader.style.marginTop = 6;
+            stimHeader.style.marginTop = 7;
             stimHeader.style.marginBottom = 4;
             telemetryBody.Add(stimHeader);
 
@@ -394,13 +399,13 @@ namespace Eidos
             connHeader.style.fontSize = 9;
             connHeader.style.letterSpacing = 1.1f;
             connHeader.style.color = textMuted;
-            connHeader.style.marginTop = 5;
+            connHeader.style.marginTop = 6;
             connHeader.style.marginBottom = 4;
             telemetryBody.Add(connHeader);
 
             VisualElement modeRow = new VisualElement();
             modeRow.style.flexDirection = FlexDirection.Row;
-            modeRow.style.marginBottom = 5;
+            modeRow.style.marginBottom = 6;
 
             localModeBtn = CreateChipButton("Local", () => SelectTransportMode(TransportMode.LocalDemo));
             localModeBtn.style.flexGrow = 1;
@@ -428,34 +433,132 @@ namespace Eidos
             backendUrlField = new TextField();
             backendUrlField.value = "http://localhost:8000";
             backendUrlField.style.flexGrow = 1;
+            backendUrlField.style.flexShrink = 1;
+            backendUrlField.style.minWidth = 0;
+            backendUrlField.style.height = 28;
             backendUrlField.style.marginRight = 6;
-            backendUrlField.style.fontSize = 10.5f;
+            backendUrlField.style.fontSize = 11f;
             StyleTextField(backendUrlField);
             backendUrlField.RegisterValueChangedCallback(evt => OnBackendUrlChanged?.Invoke(evt.newValue));
             urlRow.Add(backendUrlField);
 
             Button pingBtn = CreateChipButton("Ping", () => OnPingBackendRequested?.Invoke(backendUrlField.value));
+            pingBtn.style.height = 28;
             pingBtn.style.marginBottom = 0;
             pingBtn.style.marginRight = 0;
             urlRow.Add(pingBtn);
             pythonConfigBox.Add(urlRow);
             telemetryBody.Add(pythonConfigBox);
 
-            byokConfigBox = new VisualElement();
+            byokSummaryBox = new VisualElement();
+            byokSummaryBox.style.flexDirection = FlexDirection.Row;
+            byokSummaryBox.style.justifyContent = Justify.SpaceBetween;
+            byokSummaryBox.style.alignItems = Align.Center;
+            byokSummaryBox.style.backgroundColor = cardBg;
+            byokSummaryBox.style.borderTopLeftRadius = 7;
+            byokSummaryBox.style.borderTopRightRadius = 7;
+            byokSummaryBox.style.borderBottomLeftRadius = 7;
+            byokSummaryBox.style.borderBottomRightRadius = 7;
+            byokSummaryBox.style.paddingLeft = 9;
+            byokSummaryBox.style.paddingRight = 6;
+            byokSummaryBox.style.paddingTop = 5;
+            byokSummaryBox.style.paddingBottom = 5;
 
-            byokEndpointField = AddCompactInput(byokConfigBox, "Endpoint", "https://api.openai.com/v1/chat/completions", false);
-            byokModelField = AddCompactInput(byokConfigBox, "Model", "gpt-4o-mini", false);
+            byokSummaryLabel = new Label("gpt-4o-mini • No key");
+            byokSummaryLabel.style.fontSize = 10;
+            byokSummaryLabel.style.color = textPrimary;
+            byokSummaryLabel.style.flexShrink = 1;
+            byokSummaryLabel.style.overflow = Overflow.Hidden;
+            byokSummaryBox.Add(byokSummaryLabel);
+
+            Button cfgBtn = CreateChipButton("Configure", () => SetByokPopoverOpen(!byokPopoverOpen));
+            cfgBtn.style.marginBottom = 0;
+            cfgBtn.style.marginRight = 0;
+            cfgBtn.style.backgroundColor = new Color(0.42f, 0.32f, 0.72f, 0.92f);
+            byokSummaryBox.Add(cfgBtn);
+            telemetryBody.Add(byokSummaryBox);
+
+            backendStatusLabel = new Label("Static client-side demo active (zero keys bundled).");
+            backendStatusLabel.style.fontSize = 9.5f;
+            backendStatusLabel.style.color = textMuted;
+            backendStatusLabel.style.marginTop = 6;
+            backendStatusLabel.style.whiteSpace = WhiteSpace.Normal;
+            telemetryBody.Add(backendStatusLabel);
+
+            panel.Add(telemetryBody);
+            root.Add(panel);
+            RefreshTransportPanels();
+        }
+
+        private void BuildByokPopover(VisualElement root)
+        {
+            byokPopover = CreateGlassPanel();
+            byokPopover.style.position = Position.Absolute;
+            byokPopover.style.right = 324;
+            byokPopover.style.bottom = 18;
+            byokPopover.style.width = 344;
+            byokPopover.style.backgroundColor = popoverBg;
+            byokPopover.style.borderLeftColor = new Color(0.48f, 0.38f, 0.86f, 0.55f);
+            byokPopover.style.borderRightColor = new Color(0.48f, 0.38f, 0.86f, 0.55f);
+            byokPopover.style.borderTopColor = new Color(0.48f, 0.38f, 0.86f, 0.55f);
+            byokPopover.style.borderBottomColor = new Color(0.48f, 0.38f, 0.86f, 0.55f);
+            byokPopover.style.paddingLeft = 14;
+            byokPopover.style.paddingRight = 14;
+            byokPopover.style.paddingTop = 12;
+            byokPopover.style.paddingBottom = 13;
+            byokPopover.style.display = DisplayStyle.None;
+            RegisterHoverGuard(byokPopover);
+
+            VisualElement topRow = new VisualElement();
+            topRow.style.flexDirection = FlexDirection.Row;
+            topRow.style.justifyContent = Justify.SpaceBetween;
+            topRow.style.alignItems = Align.Center;
+            topRow.style.marginBottom = 8;
+
+            Label heading = new Label("BYOK LLM CONFIGURATION");
+            heading.style.fontSize = 10.5f;
+            heading.style.unityFontStyleAndWeight = FontStyle.Bold;
+            heading.style.letterSpacing = 1.2f;
+            heading.style.color = new Color(0.72f, 0.64f, 1.0f);
+            topRow.Add(heading);
+
+            Button closeBtn = CreateChipButton("Done", () => SetByokPopoverOpen(false));
+            closeBtn.style.marginBottom = 0;
+            closeBtn.style.marginRight = 0;
+            closeBtn.style.backgroundColor = new Color(0.14f, 0.46f, 0.76f, 0.92f);
+            topRow.Add(closeBtn);
+            byokPopover.Add(topRow);
+
+            Label presetLbl = new Label("PROVIDER PRESETS");
+            presetLbl.style.fontSize = 9;
+            presetLbl.style.letterSpacing = 1.0f;
+            presetLbl.style.color = textMuted;
+            presetLbl.style.marginBottom = 4;
+            byokPopover.Add(presetLbl);
+
+            VisualElement presetRow = new VisualElement();
+            presetRow.style.flexDirection = FlexDirection.Row;
+            presetRow.style.flexWrap = Wrap.Wrap;
+            presetRow.style.marginBottom = 6;
+            presetRow.Add(CreateChipButton("OpenAI", () => ApplyByokPreset("https://api.openai.com/v1/chat/completions", "gpt-4o-mini")));
+            presetRow.Add(CreateChipButton("OpenRouter", () => ApplyByokPreset("https://openrouter.ai/api/v1/chat/completions", "openai/gpt-4o-mini")));
+            presetRow.Add(CreateChipButton("Groq", () => ApplyByokPreset("https://api.groq.com/openai/v1/chat/completions", "llama-3.1-8b-instant")));
+            presetRow.Add(CreateChipButton("Ollama (Local)", () => ApplyByokPreset("http://localhost:11434/v1/chat/completions", "llama3.2")));
+            byokPopover.Add(presetRow);
+
+            byokEndpointField = AddStackedInput(byokPopover, "Endpoint URL (OpenAI-compatible)", "https://api.openai.com/v1/chat/completions", false);
+            byokModelField = AddStackedInput(byokPopover, "Model", "gpt-4o-mini", false);
+
+            Label keyLbl = new Label("API Key (optional for local Ollama)");
+            keyLbl.style.fontSize = 10;
+            keyLbl.style.color = textMuted;
+            keyLbl.style.marginTop = 8;
+            keyLbl.style.marginBottom = 4;
+            byokPopover.Add(keyLbl);
 
             VisualElement keyRow = new VisualElement();
             keyRow.style.flexDirection = FlexDirection.Row;
             keyRow.style.alignItems = Align.Center;
-            keyRow.style.marginTop = 3;
-
-            Label keyLbl = new Label("API Key");
-            keyLbl.style.fontSize = 9.5f;
-            keyLbl.style.color = textMuted;
-            keyLbl.style.width = 50;
-            keyRow.Add(keyLbl);
 
             byokKeyField = new TextField();
             byokKeyField.value = string.Empty;
@@ -463,9 +566,9 @@ namespace Eidos
             byokKeyField.style.flexGrow = 1;
             byokKeyField.style.flexShrink = 1;
             byokKeyField.style.minWidth = 0;
-            byokKeyField.style.height = 23;
-            byokKeyField.style.marginRight = 5;
-            byokKeyField.style.fontSize = 9.5f;
+            byokKeyField.style.height = 30;
+            byokKeyField.style.marginRight = 6;
+            byokKeyField.style.fontSize = 11.5f;
             StyleTextField(byokKeyField);
             byokKeyField.RegisterValueChangedCallback(_ => EmitByokConfig());
             keyRow.Add(byokKeyField);
@@ -475,62 +578,77 @@ namespace Eidos
                 byokKeyField.value = string.Empty;
                 EmitByokConfig();
             });
+            clearKeyBtn.style.height = 30;
             clearKeyBtn.style.marginBottom = 0;
             clearKeyBtn.style.marginRight = 0;
             keyRow.Add(clearKeyBtn);
-            byokConfigBox.Add(keyRow);
+            byokPopover.Add(keyRow);
 
             byokEndpointField.RegisterValueChangedCallback(_ => EmitByokConfig());
             byokModelField.RegisterValueChangedCallback(_ => EmitByokConfig());
-            telemetryBody.Add(byokConfigBox);
 
-            backendStatusLabel = new Label("Static client-side demo active (zero keys bundled).");
-            backendStatusLabel.style.fontSize = 9.5f;
-            backendStatusLabel.style.color = textMuted;
-            backendStatusLabel.style.marginTop = 5;
-            backendStatusLabel.style.whiteSpace = WhiteSpace.Normal;
-            telemetryBody.Add(backendStatusLabel);
+            Label privacyNote = new Label("Key lives strictly in browser tab memory (never stored or bundled). For production use, switch to Python API so credentials stay server-side.");
+            privacyNote.style.fontSize = 9.5f;
+            privacyNote.style.color = textMuted;
+            privacyNote.style.marginTop = 9;
+            privacyNote.style.whiteSpace = WhiteSpace.Normal;
+            byokPopover.Add(privacyNote);
 
-            panel.Add(telemetryBody);
-            root.Add(panel);
-            RefreshTransportPanels();
+            root.Add(byokPopover);
         }
 
-        private TextField AddCompactInput(VisualElement parent, string labelText, string defaultValue, bool isPassword)
+        private TextField AddStackedInput(VisualElement parent, string labelText, string defaultValue, bool isPassword)
         {
-            VisualElement row = new VisualElement();
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.alignItems = Align.Center;
-            row.style.marginTop = 3;
-
             Label lbl = new Label(labelText);
-            lbl.style.fontSize = 9.5f;
+            lbl.style.fontSize = 10;
             lbl.style.color = textMuted;
-            lbl.style.width = 50;
-            row.Add(lbl);
+            lbl.style.marginTop = 7;
+            lbl.style.marginBottom = 4;
+            parent.Add(lbl);
 
             TextField field = new TextField();
             field.value = defaultValue;
             field.isPasswordField = isPassword;
-            field.style.flexGrow = 1;
-            field.style.flexShrink = 1;
-            field.style.minWidth = 0;
-            field.style.height = 23;
-            field.style.fontSize = 9.5f;
+            field.style.width = Length.Percent(100);
+            field.style.height = 30;
+            field.style.fontSize = 11.5f;
             StyleTextField(field);
-            row.Add(field);
-
-            parent.Add(row);
+            parent.Add(field);
             return field;
+        }
+
+        private void ApplyByokPreset(string endpoint, string model)
+        {
+            if (byokEndpointField != null) byokEndpointField.value = endpoint;
+            if (byokModelField != null) byokModelField.value = model;
+            EmitByokConfig();
+        }
+
+        private void SetByokPopoverOpen(bool open)
+        {
+            byokPopoverOpen = open;
+            if (byokPopover != null)
+            {
+                byokPopover.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
+            }
         }
 
         private void EmitByokConfig()
         {
-            OnByokConfigChanged?.Invoke(
-                byokEndpointField != null ? byokEndpointField.value : string.Empty,
-                byokModelField != null ? byokModelField.value : string.Empty,
-                byokKeyField != null ? byokKeyField.value : string.Empty
-            );
+            string ep = byokEndpointField != null ? byokEndpointField.value : string.Empty;
+            string model = byokModelField != null ? byokModelField.value : string.Empty;
+            string key = byokKeyField != null ? byokKeyField.value : string.Empty;
+            RefreshByokSummary(model, key);
+            OnByokConfigChanged?.Invoke(ep, model, key);
+        }
+
+        private void RefreshByokSummary(string model, string key)
+        {
+            if (byokSummaryLabel == null) return;
+            string cleanModel = string.IsNullOrWhiteSpace(model) ? "model" : model.Trim();
+            if (cleanModel.Length > 18) cleanModel = cleanModel.Substring(0, 18);
+            string keyState = string.IsNullOrWhiteSpace(key) ? "No key" : "Key in RAM";
+            byokSummaryLabel.text = cleanModel + " • " + keyState;
         }
 
         private void BuildDialogueDock(VisualElement root)
@@ -756,7 +874,15 @@ namespace Eidos
         {
             currentTransportMode = mode;
             RefreshTransportPanels();
-            if (mode == TransportMode.DirectByokLlm) EmitByokConfig();
+            if (mode == TransportMode.DirectByokLlm)
+            {
+                EmitByokConfig();
+                SetByokPopoverOpen(true);
+            }
+            else
+            {
+                SetByokPopoverOpen(false);
+            }
             OnTransportModeChanged?.Invoke(mode);
         }
 
@@ -784,9 +910,9 @@ namespace Eidos
             {
                 pythonConfigBox.style.display = currentTransportMode == TransportMode.PythonBackend ? DisplayStyle.Flex : DisplayStyle.None;
             }
-            if (byokConfigBox != null)
+            if (byokSummaryBox != null)
             {
-                byokConfigBox.style.display = currentTransportMode == TransportMode.DirectByokLlm ? DisplayStyle.Flex : DisplayStyle.None;
+                byokSummaryBox.style.display = currentTransportMode == TransportMode.DirectByokLlm ? DisplayStyle.Flex : DisplayStyle.None;
             }
         }
 
@@ -806,6 +932,10 @@ namespace Eidos
             if (telemetryBody != null)
             {
                 telemetryBody.style.display = telemetryExpanded ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (!telemetryExpanded)
+            {
+                SetByokPopoverOpen(false);
             }
             if (telemetryToggleBtn != null)
             {
@@ -1000,10 +1130,13 @@ namespace Eidos
 
         private void StyleTextField(TextField field)
         {
+            field.style.marginLeft = 0;
+            field.style.marginTop = 0;
+            field.style.marginBottom = 0;
             VisualElement input = field.Q("unity-text-input");
             if (input != null)
             {
-                input.style.backgroundColor = new Color(0.03f, 0.045f, 0.075f, 0.95f);
+                input.style.backgroundColor = new Color(0.03f, 0.045f, 0.075f, 0.96f);
                 input.style.color = textPrimary;
                 input.style.borderTopLeftRadius = 6;
                 input.style.borderTopRightRadius = 6;
@@ -1017,8 +1150,11 @@ namespace Eidos
                 input.style.borderRightColor = borderColor;
                 input.style.borderTopColor = borderColor;
                 input.style.borderBottomColor = borderColor;
-                input.style.paddingLeft = 7;
-                input.style.paddingRight = 7;
+                input.style.paddingLeft = 8;
+                input.style.paddingRight = 8;
+                input.style.paddingTop = 2;
+                input.style.paddingBottom = 2;
+                input.style.unityTextAlign = TextAnchor.MiddleLeft;
             }
         }
 
