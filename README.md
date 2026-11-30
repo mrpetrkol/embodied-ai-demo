@@ -70,9 +70,10 @@ The UI header and telemetry panel always indicate the active inference source ex
 | :--- | :--- | :--- | :--- |
 | **`SIMULATED LOCAL`** | C# `SimulatedDialogueEngine` | None (works offline & on static GitHub Pages) | Deterministic intent-matched dialogue, simulated thinking delay, and affective trajectories. |
 | **`PYTHON SIMULATED`** | Python `python_rule_fallback` | Local FastAPI server, **no API key** | Real HTTP round-trip, rolling session memory, and Pydantic validation using server-side rules. |
-| **`LIVE: <MODEL>`** | Python `OpenAICompatibleClient` | Local FastAPI server + server-side `EIDOS_LLM_API_KEY` | Real LLM-generated replies and structured affective parameters (`emotion`, `valence`, `arousal`, `gesture`, `intensity`). |
+| **`LIVE: <MODEL>`** | Python `OpenAICompatibleClient` | Local FastAPI server + server-side `EIDOS_LLM_API_KEY` | Recommended production path: real LLM replies and structured affect while keeping credentials strictly server-side. |
+| **`LIVE BYOK: <MODEL>`** | Direct browser `BYOK LLM` tab | User-entered endpoint + ephemeral session key (or local Ollama) | Optional reviewer test mode in the GUI: API key stays strictly in tab RAM (never saved, logged, or bundled in source/build). |
 
-No API keys are ever stored in Unity C# code, scene assets, or the WebGL build.
+No API keys are ever stored in Unity C# code, scene assets, browser storage, or the WebGL build.
 
 ---
 

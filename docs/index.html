@@ -108,18 +108,18 @@
 
     const config = {
       arguments: [],
-      dataUrl: "Build/docs.data.unityweb?v=3",
-      frameworkUrl: "Build/docs.framework.js.unityweb?v=3",
-      codeUrl: "Build/docs.wasm.unityweb?v=3",
+      dataUrl: "Build/docs.data.unityweb?v=4",
+      frameworkUrl: "Build/docs.framework.js.unityweb?v=4",
+      codeUrl: "Build/docs.wasm.unityweb?v=4",
       streamingAssetsUrl: "StreamingAssets",
       companyName: "Embodied AI Prototype",
       productName: "EIDOS-01",
-      productVersion: "1.0.2",
+      productVersion: "1.0.3",
       showBanner: showBanner
     };
 
     const script = document.createElement("script");
-    script.src = "Build/docs.loader.js?v=3";
+    script.src = "Build/docs.loader.js?v=4";
     script.onload = () => {
       createUnityInstance(canvas, config, (progress) => {
         barFill.style.width = Math.round(progress * 100) + "%";

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Eidos
@@ -13,11 +14,20 @@ namespace Eidos
         public WebVoiceBridge VoiceBridge;
 
         private readonly SimulatedDialogueEngine localEngine = new SimulatedDialogueEngine();
+        private readonly List<DirectLlmMessage> byokHistory = new List<DirectLlmMessage>();
         private string sessionId;
-        private bool useBackend = false;
+        private TransportMode transportMode = TransportMode.LocalDemo;
+        private string byokEndpoint = "https://api.openai.com/v1/chat/completions";
+        private string byokModel = "gpt-4o-mini";
+        private string byokApiKey = string.Empty;
         private bool turnInFlight = false;
         private int lastLatencyMs = 0;
         private bool externalSpeechDone = true;
+        private bool isSpeakingTurn = false;
+        private string activeFullText = string.Empty;
+        private int activeRevealedChars = 0;
+        private float activeValence = 0.2f;
+        private float activeArousal = 0.1f;
         private Coroutine activeTurnRoutine;
 
         private void Start()
@@ -36,8 +46,10 @@ namespace Eidos
                 Hud.OnResetConversation += HandleResetConversation;
                 Hud.OnResetCamera += HandleResetCamera;
                 Hud.OnVoiceToggled += HandleVoiceToggled;
-                Hud.OnBackendSettingsChanged += HandleBackendSettingsChanged;
+                Hud.OnTransportModeChanged += HandleTransportModeChanged;
+                Hud.OnBackendUrlChanged += HandleBackendUrlChanged;
                 Hud.OnPingBackendRequested += HandlePingBackend;
+                Hud.OnByokConfigChanged += HandleByokConfigChanged;
                 Hud.OnStimulusRequested += HandleStimulusRequested;
             }
 
@@ -57,7 +69,7 @@ namespace Eidos
             yield return new WaitForSeconds(0.45f);
             ChatResponsePayload intro = new ChatResponsePayload
             {
-                reply = "Welcome to the EIDOS-01 Embodied Dialogue Lab. Ask a question below, select a prompt chip, or connect the optional Python FastAPI backend to test live LLM-driven affective animation.",
+                reply = "Welcome to the EIDOS-01 Embodied Dialogue Lab. This standalone demo runs locally in your browser with zero bundled API keys. Try a prompt chip below, connect the Python FastAPI backend, or test an endpoint in the BYOK LLM tab.",
                 emotion = "curious",
                 valence = 0.44f,
                 arousal = 0.32f,
@@ -93,16 +105,20 @@ namespace Eidos
             if (activeTurnRoutine != null) StopCoroutine(activeTurnRoutine);
             VoiceBridge?.Stop();
             externalSpeechDone = true;
+            isSpeakingTurn = false;
+            activeFullText = string.Empty;
+            activeRevealedChars = 0;
             turnInFlight = false;
             lastLatencyMs = 0;
             localEngine.Reset();
+            byokHistory.Clear();
             if (StateMachine != null) StateMachine.ResetState();
             if (Hud != null)
             {
                 Hud.ClearTranscript();
                 Hud.SetInputEnabled(true);
             }
-            if (useBackend && BackendClient != null)
+            if (transportMode == TransportMode.PythonBackend && BackendClient != null)
             {
                 StartCoroutine(BackendClient.ResetSession(sessionId));
             }
@@ -117,15 +133,34 @@ namespace Eidos
 
         private void HandleVoiceToggled(bool enabled)
         {
-            if (VoiceBridge != null)
+            if (VoiceBridge == null) return;
+            VoiceBridge.VoiceEnabled = enabled;
+            if (!enabled)
             {
-                VoiceBridge.VoiceEnabled = enabled;
-                if (!enabled)
+                VoiceBridge.Stop();
+                externalSpeechDone = true;
+            }
+            else if (isSpeakingTurn && !string.IsNullOrWhiteSpace(activeFullText))
+            {
+                string remaining = ExtractRemainingPhrase(activeFullText, activeRevealedChars);
+                if (!string.IsNullOrWhiteSpace(remaining))
                 {
-                    VoiceBridge.Stop();
-                    externalSpeechDone = true;
+                    bool resumed = VoiceBridge.Speak(remaining, activeValence, activeArousal);
+                    externalSpeechDone = !resumed;
                 }
             }
+        }
+
+        private static string ExtractRemainingPhrase(string fullText, int revealedChars)
+        {
+            if (string.IsNullOrEmpty(fullText)) return string.Empty;
+            int idx = Mathf.Clamp(revealedChars, 0, fullText.Length);
+            if (idx >= fullText.Length - 2) return string.Empty;
+            while (idx > 0 && !char.IsWhiteSpace(fullText[idx - 1]))
+            {
+                idx--;
+            }
+            return fullText.Substring(idx).Trim();
         }
 
         public void OnExternalSpeechPulse(string unused)
@@ -138,19 +173,44 @@ namespace Eidos
             externalSpeechDone = true;
         }
 
-        private void HandleBackendSettingsChanged(bool enabled, string url)
+        private void HandleTransportModeChanged(TransportMode mode)
         {
-            useBackend = enabled;
-            if (BackendClient != null) BackendClient.SetBaseUrl(url);
-            if (!useBackend)
+            transportMode = mode;
+            if (mode == TransportMode.LocalDemo)
             {
                 Hud?.SetModeBadge(true, "local_rule_engine");
-                Hud?.SetBackendStatus("Standalone local engine active.", false);
+                Hud?.SetBackendStatus("Static client-side demo active (zero keys bundled).", false);
+            }
+            else if (mode == TransportMode.PythonBackend)
+            {
+                Hud?.SetBackendStatus("Recommended: keys stay server-side. Pinging backend...", false);
+                if (BackendClient != null) HandlePingBackend(BackendClient.BaseUrl);
             }
             else
             {
-                Hud?.SetBackendStatus("Python API selected. Click Ping or send a message.", false);
-                HandlePingBackend(url);
+                bool hasKey = !string.IsNullOrWhiteSpace(byokApiKey);
+                Hud?.SetModeBadge(false, "byok:" + (string.IsNullOrWhiteSpace(byokModel) ? "llm" : byokModel));
+                Hud?.SetBackendStatus(
+                    hasKey
+                        ? "BYOK ready (key in RAM only, never saved). Send a message to test."
+                        : "Enter an API key (RAM only, never saved) or use a local Ollama URL.",
+                    false);
+            }
+        }
+
+        private void HandleBackendUrlChanged(string url)
+        {
+            BackendClient?.SetBaseUrl(url);
+        }
+
+        private void HandleByokConfigChanged(string endpoint, string model, string apiKey)
+        {
+            byokEndpoint = endpoint ?? string.Empty;
+            byokModel = model ?? string.Empty;
+            byokApiKey = apiKey ?? string.Empty;
+            if (transportMode == TransportMode.DirectByokLlm)
+            {
+                Hud?.SetModeBadge(false, "byok:" + (string.IsNullOrWhiteSpace(byokModel) ? "llm" : byokModel));
             }
         }
 
@@ -167,7 +227,7 @@ namespace Eidos
                         ? health.model
                         : "python_rule_fallback";
                     Hud?.SetBackendStatus("Connected (" + health.mode + "): " + providerText, false);
-                    if (useBackend) Hud?.SetModeBadge(!health.llm_configured, providerText);
+                    if (transportMode == TransportMode.PythonBackend) Hud?.SetModeBadge(!health.llm_configured, providerText);
                 }
                 else
                 {
@@ -191,7 +251,7 @@ namespace Eidos
 
             ChatResponsePayload response = null;
 
-            if (useBackend && BackendClient != null)
+            if (transportMode == TransportMode.PythonBackend && BackendClient != null)
             {
                 bool finished = false;
                 bool success = false;
@@ -225,6 +285,56 @@ namespace Eidos
                     yield return new WaitForSeconds(0.45f);
                 }
             }
+            else if (transportMode == TransportMode.DirectByokLlm && BackendClient != null)
+            {
+                bool isLocalLoopback = !string.IsNullOrWhiteSpace(byokEndpoint) &&
+                    (byokEndpoint.Contains("localhost") || byokEndpoint.Contains("127.0.0.1"));
+                if (string.IsNullOrWhiteSpace(byokApiKey) && !isLocalLoopback)
+                {
+                    Hud?.SetBackendStatus("No BYOK API key entered — fell back to local engine.", true);
+                    response = localEngine.GenerateResponse(userMessage, StateMachine != null ? StateMachine.CreateSnapshot() : null);
+                    yield return new WaitForSeconds(0.45f);
+                }
+                else
+                {
+                    bool finished = false;
+                    bool success = false;
+                    string errorMsg = null;
+                    int nextTurns = (byokHistory.Count / 2) + 1;
+
+                    StartCoroutine(BackendClient.SendDirectLlmChat(
+                        byokEndpoint,
+                        byokModel,
+                        byokApiKey,
+                        byokHistory,
+                        userMessage,
+                        StateMachine != null ? StateMachine.CreateSnapshot() : null,
+                        nextTurns,
+                        (ok, payload, err) =>
+                        {
+                            success = ok;
+                            response = payload;
+                            errorMsg = err;
+                            finished = true;
+                        }));
+
+                    while (!finished) yield return null;
+
+                    if (success && response != null)
+                    {
+                        byokHistory.Add(new DirectLlmMessage { role = "user", content = userMessage });
+                        byokHistory.Add(new DirectLlmMessage { role = "assistant", content = response.reply });
+                        while (byokHistory.Count > 24) byokHistory.RemoveAt(0);
+                        Hud?.SetBackendStatus("BYOK OK (" + response.latency_ms + " ms, key in RAM only)", false);
+                    }
+                    else
+                    {
+                        Hud?.SetBackendStatus("BYOK failed (" + errorMsg + ") — check key/CORS or use Python API.", true);
+                        response = localEngine.GenerateResponse(userMessage, StateMachine != null ? StateMachine.CreateSnapshot() : null);
+                        yield return new WaitForSeconds(0.45f);
+                    }
+                }
+            }
             else
             {
                 response = localEngine.GenerateResponse(userMessage, StateMachine != null ? StateMachine.CreateSnapshot() : null);
@@ -249,13 +359,17 @@ namespace Eidos
             Hud?.SetModeBadge(response.simulated, response.provider);
 
             string fullText = response.reply ?? string.Empty;
+            activeFullText = fullText;
+            activeRevealedChars = 0;
+            activeValence = response.valence;
+            activeArousal = response.arousal;
+            isSpeakingTurn = true;
+
             bool usingVoice = speakAudio && VoiceBridge != null && VoiceBridge.Speak(fullText, response.valence, response.arousal);
             externalSpeechDone = !usingVoice;
 
-            float textDuration = usingVoice
-                ? Mathf.Clamp(fullText.Length * 0.036f, 2.2f, 7.2f)
-                : Mathf.Clamp(fullText.Length * 0.026f, 1.8f, 6.2f);
-            float maxVoiceDuration = Mathf.Clamp(fullText.Length * 0.068f, 3.2f, 14.0f);
+            float textDuration = Mathf.Clamp(fullText.Length * 0.042f, 2.4f, 8.0f);
+            float maxVoiceDuration = Mathf.Clamp(fullText.Length * 0.072f, 3.4f, 15.0f);
 
             if (StateMachine != null)
             {
@@ -282,6 +396,7 @@ namespace Eidos
                 StateMachine?.UpdateSpeechProgress(speechNorm);
 
                 int chars = Mathf.Clamp(Mathf.CeilToInt(textNorm * fullText.Length), 0, fullText.Length);
+                activeRevealedChars = chars;
                 if (chars != lastCharCount)
                 {
                     lastCharCount = chars;
@@ -290,6 +405,8 @@ namespace Eidos
                 yield return null;
             }
 
+            isSpeakingTurn = false;
+            activeRevealedChars = fullText.Length;
             Hud?.UpdateStreamingText(fullText);
             StateMachine?.UpdateSpeechProgress(1f);
             StateMachine?.SetPhase(AgentPhase.Idle);

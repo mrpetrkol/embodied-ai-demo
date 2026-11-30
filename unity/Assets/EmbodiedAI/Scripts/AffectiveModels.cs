@@ -35,6 +35,13 @@ namespace Eidos
         Speaking
     }
 
+    public enum TransportMode
+    {
+        LocalDemo,
+        PythonBackend,
+        DirectByokLlm
+    }
+
     [Serializable]
     public class AffectSnapshotPayload
     {
@@ -75,6 +82,59 @@ namespace Eidos
         public bool llm_configured;
         public string model;
         public string mode;
+    }
+
+    [Serializable]
+    public class DirectLlmMessage
+    {
+        public string role;
+        public string content;
+    }
+
+    [Serializable]
+    public class DirectLlmResponseFormat
+    {
+        public string type;
+    }
+
+    [Serializable]
+    public class DirectLlmRequest
+    {
+        public string model;
+        public DirectLlmMessage[] messages;
+        public float temperature;
+        public int max_tokens;
+        public DirectLlmResponseFormat response_format;
+    }
+
+    [Serializable]
+    public class DirectLlmChoiceMessage
+    {
+        public string role;
+        public string content;
+    }
+
+    [Serializable]
+    public class DirectLlmChoice
+    {
+        public DirectLlmChoiceMessage message;
+    }
+
+    [Serializable]
+    public class DirectLlmResponse
+    {
+        public DirectLlmChoice[] choices;
+    }
+
+    [Serializable]
+    public class DirectLlmStructuredTurn
+    {
+        public string reply;
+        public string emotion;
+        public float valence;
+        public float arousal;
+        public string gesture;
+        public float intensity;
     }
 
     public struct DialogueEntry

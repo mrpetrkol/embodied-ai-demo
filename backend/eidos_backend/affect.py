@@ -87,6 +87,16 @@ def generate_fallback_turn(message: str, turn_index: int) -> LlmStructuredTurn:
             intensity=0.90,
         )
 
+    if _matches(lower, "host", "github.io", "github pages", "static", "leak", "privacy", "credential", "key"):
+        return LlmStructuredTurn(
+            reply="This interface is designed for static hosting on GitHub Pages with zero embedded API keys. Standalone mode runs locally in WebAssembly, while live LLM calls stay strictly server-side through this Python FastAPI backend—or via an optional, session-only key entered manually in the browser.",
+            emotion="thoughtful",
+            valence=0.38,
+            arousal=0.18,
+            gesture="explain",
+            intensity=0.82,
+        )
+
     if _matches(lower, "llm", "simulated", "fake", "skeptic", "limit", "wrong", "backend"):
         return LlmStructuredTurn(
             reply="Right now this Python backend is running its transparent rule-based fallback because EIDOS_LLM_API_KEY is unset. Export an OpenAI-compatible API key in the server environment to switch immediately to live LLM inference without rebuilding Unity.",

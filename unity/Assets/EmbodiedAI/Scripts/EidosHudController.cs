@@ -13,7 +13,7 @@ namespace Eidos
 
         public CircumplexPlotElement()
         {
-            style.height = 122;
+            style.height = 102;
             style.width = Length.Percent(100);
             style.backgroundColor = new Color(0.03f, 0.045f, 0.075f, 0.92f);
             style.borderTopLeftRadius = 8;
@@ -29,14 +29,14 @@ namespace Eidos
             style.borderRightColor = border;
             style.borderTopColor = border;
             style.borderBottomColor = border;
-            style.marginTop = 6;
-            style.marginBottom = 8;
+            style.marginTop = 5;
+            style.marginBottom = 6;
             style.overflow = Overflow.Hidden;
 
-            AddQuadrantLabel("ALERT", 6, 4, true, true);
-            AddQuadrantLabel("JOYFUL", 6, 4, false, true);
-            AddQuadrantLabel("SKEPTICAL", 6, 4, true, false);
-            AddQuadrantLabel("CALM", 6, 4, false, false);
+            AddQuadrantLabel("ALERT", 6, 3, true, true);
+            AddQuadrantLabel("JOYFUL", 6, 3, false, true);
+            AddQuadrantLabel("SKEPTICAL", 6, 3, true, false);
+            AddQuadrantLabel("CALM", 6, 3, false, false);
 
             generateVisualContent += OnGenerateVisualContent;
         }
@@ -76,7 +76,7 @@ namespace Eidos
 
             Painter2D p = ctx.painter2D;
             Vector2 center = new Vector2(w * 0.5f, h * 0.5f);
-            float radius = Mathf.Min(w, h) * 0.42f;
+            float radius = Mathf.Min(w, h) * 0.41f;
 
             p.lineWidth = 1f;
             p.strokeColor = new Color(0.32f, 0.46f, 0.64f, 0.24f);
@@ -115,17 +115,17 @@ namespace Eidos
             Vector2 live = MapToCanvas(currentPoint, center, radius);
             p.fillColor = new Color(accentColor.r, accentColor.g, accentColor.b, 0.26f);
             p.BeginPath();
-            p.Arc(live, 9.5f, Angle.Degrees(0), Angle.Degrees(360));
+            p.Arc(live, 9.0f, Angle.Degrees(0), Angle.Degrees(360));
             p.Fill();
 
             p.fillColor = accentColor;
             p.BeginPath();
-            p.Arc(live, 4.5f, Angle.Degrees(0), Angle.Degrees(360));
+            p.Arc(live, 4.2f, Angle.Degrees(0), Angle.Degrees(360));
             p.Fill();
 
             p.fillColor = Color.white;
             p.BeginPath();
-            p.Arc(live, 2.0f, Angle.Degrees(0), Angle.Degrees(360));
+            p.Arc(live, 1.9f, Angle.Degrees(0), Angle.Degrees(360));
             p.Fill();
         }
 
@@ -148,21 +148,24 @@ namespace Eidos
         public event Action OnResetConversation;
         public event Action OnResetCamera;
         public event Action<bool> OnVoiceToggled;
-        public event Action<bool, string> OnBackendSettingsChanged;
+        public event Action<TransportMode> OnTransportModeChanged;
+        public event Action<string> OnBackendUrlChanged;
         public event Action<string> OnPingBackendRequested;
+        public event Action<string, string, string> OnByokConfigChanged;
         public event Action<EmotionState, GestureType> OnStimulusRequested;
 
         public bool IsPointerOverUi => hoveredPanels > 0;
 
         private int hoveredPanels = 0;
         private bool telemetryExpanded = true;
-        private bool backendModeEnabled = false;
+        private TransportMode currentTransportMode = TransportMode.LocalDemo;
         private bool voiceEnabled = true;
-        private Button voiceToggleBtn;
+
         private Label modeBadgeLabel;
         private VisualElement modeBadgePill;
         private Label phasePillLabel;
         private VisualElement phaseDot;
+        private Button voiceToggleBtn;
 
         private VisualElement telemetryBody;
         private Button telemetryToggleBtn;
@@ -180,7 +183,13 @@ namespace Eidos
 
         private Button localModeBtn;
         private Button backendModeBtn;
+        private Button byokModeBtn;
+        private VisualElement pythonConfigBox;
+        private VisualElement byokConfigBox;
         private TextField backendUrlField;
+        private TextField byokEndpointField;
+        private TextField byokModelField;
+        private TextField byokKeyField;
         private Label backendStatusLabel;
 
         private ScrollView transcriptScroll;
@@ -227,17 +236,17 @@ namespace Eidos
             VisualElement header = CreateGlassPanel();
             header.style.position = Position.Absolute;
             header.style.left = 18;
-            header.style.top = 16;
+            header.style.top = 14;
             header.style.flexDirection = FlexDirection.Row;
             header.style.alignItems = Align.Center;
             header.style.paddingLeft = 14;
             header.style.paddingRight = 12;
-            header.style.paddingTop = 9;
-            header.style.paddingBottom = 9;
+            header.style.paddingTop = 8;
+            header.style.paddingBottom = 8;
             RegisterHoverGuard(header);
 
             VisualElement titleCol = new VisualElement();
-            titleCol.style.marginRight = 14;
+            titleCol.style.marginRight = 12;
 
             Label title = new Label("EIDOS-01");
             title.style.fontSize = 15;
@@ -248,7 +257,7 @@ namespace Eidos
 
             Label subtitle = new Label("EMBODIED AFFECTIVE DIALOGUE PROTOTYPE");
             subtitle.style.fontSize = 9;
-            subtitle.style.letterSpacing = 1.2f;
+            subtitle.style.letterSpacing = 1.1f;
             subtitle.style.color = textMuted;
             titleCol.Add(subtitle);
             header.Add(titleCol);
@@ -312,6 +321,7 @@ namespace Eidos
             resetCamBtn.style.marginBottom = 0;
             resetCamBtn.style.marginRight = 0;
             header.Add(resetCamBtn);
+
             root.Add(header);
         }
 
@@ -320,12 +330,12 @@ namespace Eidos
             VisualElement panel = CreateGlassPanel();
             panel.style.position = Position.Absolute;
             panel.style.right = 18;
-            panel.style.top = 16;
-            panel.style.width = 286;
-            panel.style.paddingLeft = 13;
-            panel.style.paddingRight = 13;
-            panel.style.paddingTop = 10;
-            panel.style.paddingBottom = 11;
+            panel.style.top = 14;
+            panel.style.width = 294;
+            panel.style.paddingLeft = 12;
+            panel.style.paddingRight = 12;
+            panel.style.paddingTop = 9;
+            panel.style.paddingBottom = 10;
             RegisterHoverGuard(panel);
 
             VisualElement topRow = new VisualElement();
@@ -347,7 +357,7 @@ namespace Eidos
             panel.Add(topRow);
 
             telemetryBody = new VisualElement();
-            telemetryBody.style.marginTop = 4;
+            telemetryBody.style.marginTop = 3;
 
             circumplexPlot = new CircumplexPlotElement();
             telemetryBody.Add(circumplexPlot);
@@ -365,8 +375,8 @@ namespace Eidos
             stimHeader.style.fontSize = 9;
             stimHeader.style.letterSpacing = 1.1f;
             stimHeader.style.color = textMuted;
-            stimHeader.style.marginTop = 8;
-            stimHeader.style.marginBottom = 5;
+            stimHeader.style.marginTop = 6;
+            stimHeader.style.marginBottom = 4;
             telemetryBody.Add(stimHeader);
 
             VisualElement stimWrap = new VisualElement();
@@ -384,23 +394,33 @@ namespace Eidos
             connHeader.style.fontSize = 9;
             connHeader.style.letterSpacing = 1.1f;
             connHeader.style.color = textMuted;
-            connHeader.style.marginTop = 8;
-            connHeader.style.marginBottom = 5;
+            connHeader.style.marginTop = 5;
+            connHeader.style.marginBottom = 4;
             telemetryBody.Add(connHeader);
 
             VisualElement modeRow = new VisualElement();
             modeRow.style.flexDirection = FlexDirection.Row;
-            modeRow.style.marginBottom = 6;
+            modeRow.style.marginBottom = 5;
 
-            localModeBtn = CreateChipButton("Local Demo", () => SelectBackendMode(false));
+            localModeBtn = CreateChipButton("Local", () => SelectTransportMode(TransportMode.LocalDemo));
             localModeBtn.style.flexGrow = 1;
-            backendModeBtn = CreateChipButton("Python API", () => SelectBackendMode(true));
+            localModeBtn.style.marginBottom = 0;
+
+            backendModeBtn = CreateChipButton("Python API", () => SelectTransportMode(TransportMode.PythonBackend));
             backendModeBtn.style.flexGrow = 1;
-            backendModeBtn.style.marginRight = 0;
+            backendModeBtn.style.marginBottom = 0;
+
+            byokModeBtn = CreateChipButton("BYOK LLM", () => SelectTransportMode(TransportMode.DirectByokLlm));
+            byokModeBtn.style.flexGrow = 1;
+            byokModeBtn.style.marginRight = 0;
+            byokModeBtn.style.marginBottom = 0;
+
             modeRow.Add(localModeBtn);
             modeRow.Add(backendModeBtn);
+            modeRow.Add(byokModeBtn);
             telemetryBody.Add(modeRow);
 
+            pythonConfigBox = new VisualElement();
             VisualElement urlRow = new VisualElement();
             urlRow.style.flexDirection = FlexDirection.Row;
             urlRow.style.alignItems = Align.Center;
@@ -409,22 +429,63 @@ namespace Eidos
             backendUrlField.value = "http://localhost:8000";
             backendUrlField.style.flexGrow = 1;
             backendUrlField.style.marginRight = 6;
-            backendUrlField.style.fontSize = 11;
+            backendUrlField.style.fontSize = 10.5f;
             StyleTextField(backendUrlField);
-            backendUrlField.RegisterValueChangedCallback(evt =>
-            {
-                if (backendModeEnabled) OnBackendSettingsChanged?.Invoke(true, evt.newValue);
-            });
+            backendUrlField.RegisterValueChangedCallback(evt => OnBackendUrlChanged?.Invoke(evt.newValue));
             urlRow.Add(backendUrlField);
 
             Button pingBtn = CreateChipButton("Ping", () => OnPingBackendRequested?.Invoke(backendUrlField.value));
             pingBtn.style.marginBottom = 0;
             pingBtn.style.marginRight = 0;
             urlRow.Add(pingBtn);
-            telemetryBody.Add(urlRow);
+            pythonConfigBox.Add(urlRow);
+            telemetryBody.Add(pythonConfigBox);
 
-            backendStatusLabel = new Label("Standalone local engine active.");
-            backendStatusLabel.style.fontSize = 10;
+            byokConfigBox = new VisualElement();
+
+            byokEndpointField = AddCompactInput(byokConfigBox, "Endpoint", "https://api.openai.com/v1/chat/completions", false);
+            byokModelField = AddCompactInput(byokConfigBox, "Model", "gpt-4o-mini", false);
+
+            VisualElement keyRow = new VisualElement();
+            keyRow.style.flexDirection = FlexDirection.Row;
+            keyRow.style.alignItems = Align.Center;
+            keyRow.style.marginTop = 3;
+
+            Label keyLbl = new Label("API Key");
+            keyLbl.style.fontSize = 9.5f;
+            keyLbl.style.color = textMuted;
+            keyLbl.style.width = 50;
+            keyRow.Add(keyLbl);
+
+            byokKeyField = new TextField();
+            byokKeyField.value = string.Empty;
+            byokKeyField.isPasswordField = true;
+            byokKeyField.style.flexGrow = 1;
+            byokKeyField.style.flexShrink = 1;
+            byokKeyField.style.minWidth = 0;
+            byokKeyField.style.height = 23;
+            byokKeyField.style.marginRight = 5;
+            byokKeyField.style.fontSize = 9.5f;
+            StyleTextField(byokKeyField);
+            byokKeyField.RegisterValueChangedCallback(_ => EmitByokConfig());
+            keyRow.Add(byokKeyField);
+
+            Button clearKeyBtn = CreateChipButton("Clear", () =>
+            {
+                byokKeyField.value = string.Empty;
+                EmitByokConfig();
+            });
+            clearKeyBtn.style.marginBottom = 0;
+            clearKeyBtn.style.marginRight = 0;
+            keyRow.Add(clearKeyBtn);
+            byokConfigBox.Add(keyRow);
+
+            byokEndpointField.RegisterValueChangedCallback(_ => EmitByokConfig());
+            byokModelField.RegisterValueChangedCallback(_ => EmitByokConfig());
+            telemetryBody.Add(byokConfigBox);
+
+            backendStatusLabel = new Label("Static client-side demo active (zero keys bundled).");
+            backendStatusLabel.style.fontSize = 9.5f;
             backendStatusLabel.style.color = textMuted;
             backendStatusLabel.style.marginTop = 5;
             backendStatusLabel.style.whiteSpace = WhiteSpace.Normal;
@@ -432,7 +493,44 @@ namespace Eidos
 
             panel.Add(telemetryBody);
             root.Add(panel);
-            RefreshModeToggleStyles();
+            RefreshTransportPanels();
+        }
+
+        private TextField AddCompactInput(VisualElement parent, string labelText, string defaultValue, bool isPassword)
+        {
+            VisualElement row = new VisualElement();
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.alignItems = Align.Center;
+            row.style.marginTop = 3;
+
+            Label lbl = new Label(labelText);
+            lbl.style.fontSize = 9.5f;
+            lbl.style.color = textMuted;
+            lbl.style.width = 50;
+            row.Add(lbl);
+
+            TextField field = new TextField();
+            field.value = defaultValue;
+            field.isPasswordField = isPassword;
+            field.style.flexGrow = 1;
+            field.style.flexShrink = 1;
+            field.style.minWidth = 0;
+            field.style.height = 23;
+            field.style.fontSize = 9.5f;
+            StyleTextField(field);
+            row.Add(field);
+
+            parent.Add(row);
+            return field;
+        }
+
+        private void EmitByokConfig()
+        {
+            OnByokConfigChanged?.Invoke(
+                byokEndpointField != null ? byokEndpointField.value : string.Empty,
+                byokModelField != null ? byokModelField.value : string.Empty,
+                byokKeyField != null ? byokKeyField.value : string.Empty
+            );
         }
 
         private void BuildDialogueDock(VisualElement root)
@@ -441,7 +539,7 @@ namespace Eidos
             dock.style.position = Position.Absolute;
             dock.style.left = 18;
             dock.style.bottom = 16;
-            dock.style.width = 418;
+            dock.style.width = 430;
             dock.style.paddingLeft = 14;
             dock.style.paddingRight = 14;
             dock.style.paddingTop = 10;
@@ -468,7 +566,7 @@ namespace Eidos
             dock.Add(dockHeader);
 
             transcriptScroll = new ScrollView(ScrollViewMode.Vertical);
-            transcriptScroll.style.height = 138;
+            transcriptScroll.style.height = 132;
             transcriptScroll.style.backgroundColor = new Color(0.025f, 0.036f, 0.060f, 0.72f);
             transcriptScroll.style.borderTopLeftRadius = 8;
             transcriptScroll.style.borderTopRightRadius = 8;
@@ -487,6 +585,7 @@ namespace Eidos
             promptWrap.style.marginBottom = 6;
 
             AddQuickPrompt(promptWrap, "Introduce yourself", "Hello, please introduce yourself.");
+            AddQuickPrompt(promptWrap, "Static hosting", "How are you hosted on github.io, and why can't API keys leak here?");
             AddQuickPrompt(promptWrap, "Spacetime", "Explain spacetime curvature like Digital Einstein.");
             AddQuickPrompt(promptWrap, "Affect model", "How do you model emotion and valence-arousal?");
             AddQuickPrompt(promptWrap, "Real LLM?", "Wait, are you actually powered by an LLM?");
@@ -609,9 +708,11 @@ namespace Eidos
             }
             else
             {
-                string shortProv = string.IsNullOrEmpty(provider) ? "PYTHON LLM" : provider.ToUpperInvariant();
-                if (shortProv.Length > 20) shortProv = shortProv.Substring(0, 20);
-                modeBadgeLabel.text = "LIVE: " + shortProv;
+                string prefix = !string.IsNullOrEmpty(provider) && provider.StartsWith("byok:") ? "LIVE BYOK: " : "LIVE: ";
+                string rawName = !string.IsNullOrEmpty(provider) ? provider.Replace("byok:", string.Empty).Replace("llm:", string.Empty) : "LLM";
+                string shortProv = rawName.ToUpperInvariant();
+                if (shortProv.Length > 16) shortProv = shortProv.Substring(0, 16);
+                modeBadgeLabel.text = prefix + shortProv;
                 modeBadgeLabel.style.color = new Color(0.40f, 0.96f, 0.76f);
                 modeBadgePill.style.backgroundColor = new Color(0.06f, 0.28f, 0.22f, 0.90f);
             }
@@ -651,22 +752,42 @@ namespace Eidos
             UpdateUnsignedBar(speechFill, speechNumLabel, state.SpeechEnergy, accent);
         }
 
-        private void SelectBackendMode(bool useBackend)
+        private void SelectTransportMode(TransportMode mode)
         {
-            backendModeEnabled = useBackend;
-            RefreshModeToggleStyles();
-            OnBackendSettingsChanged?.Invoke(useBackend, backendUrlField != null ? backendUrlField.value : "http://localhost:8000");
+            currentTransportMode = mode;
+            RefreshTransportPanels();
+            if (mode == TransportMode.DirectByokLlm) EmitByokConfig();
+            OnTransportModeChanged?.Invoke(mode);
         }
 
-        private void RefreshModeToggleStyles()
+        private void RefreshTransportPanels()
         {
-            if (localModeBtn == null || backendModeBtn == null) return;
-            localModeBtn.style.backgroundColor = !backendModeEnabled
-                ? new Color(0.14f, 0.46f, 0.76f, 0.92f)
-                : cardBg;
-            backendModeBtn.style.backgroundColor = backendModeEnabled
-                ? new Color(0.10f, 0.56f, 0.44f, 0.92f)
-                : cardBg;
+            if (localModeBtn != null)
+            {
+                localModeBtn.style.backgroundColor = currentTransportMode == TransportMode.LocalDemo
+                    ? new Color(0.14f, 0.46f, 0.76f, 0.92f)
+                    : cardBg;
+            }
+            if (backendModeBtn != null)
+            {
+                backendModeBtn.style.backgroundColor = currentTransportMode == TransportMode.PythonBackend
+                    ? new Color(0.10f, 0.56f, 0.44f, 0.92f)
+                    : cardBg;
+            }
+            if (byokModeBtn != null)
+            {
+                byokModeBtn.style.backgroundColor = currentTransportMode == TransportMode.DirectByokLlm
+                    ? new Color(0.46f, 0.34f, 0.78f, 0.92f)
+                    : cardBg;
+            }
+            if (pythonConfigBox != null)
+            {
+                pythonConfigBox.style.display = currentTransportMode == TransportMode.PythonBackend ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (byokConfigBox != null)
+            {
+                byokConfigBox.style.display = currentTransportMode == TransportMode.DirectByokLlm ? DisplayStyle.Flex : DisplayStyle.None;
+            }
         }
 
         private void ToggleVoice()
@@ -754,15 +875,15 @@ namespace Eidos
             VisualElement row = new VisualElement();
             row.style.flexDirection = FlexDirection.Row;
             row.style.justifyContent = Justify.SpaceBetween;
-            row.style.marginBottom = 3;
+            row.style.marginBottom = 2;
 
             Label k = new Label(key);
-            k.style.fontSize = 10.5f;
+            k.style.fontSize = 10f;
             k.style.color = textMuted;
             row.Add(k);
 
             Label v = new Label(initialVal);
-            v.style.fontSize = 10.5f;
+            v.style.fontSize = 10f;
             v.style.unityFontStyleAndWeight = FontStyle.Bold;
             v.style.color = textPrimary;
             row.Add(v);
@@ -774,7 +895,7 @@ namespace Eidos
         private VisualElement AddMeterBar(VisualElement parent, string label, out Label valueLabel)
         {
             VisualElement wrap = new VisualElement();
-            wrap.style.marginTop = 4;
+            wrap.style.marginTop = 3;
 
             VisualElement top = new VisualElement();
             top.style.flexDirection = FlexDirection.Row;
@@ -782,23 +903,23 @@ namespace Eidos
             top.style.marginBottom = 2;
 
             Label lbl = new Label(label);
-            lbl.style.fontSize = 10;
+            lbl.style.fontSize = 9.5f;
             lbl.style.color = textMuted;
             top.Add(lbl);
 
             valueLabel = new Label("0.00");
-            valueLabel.style.fontSize = 10;
+            valueLabel.style.fontSize = 9.5f;
             valueLabel.style.color = textPrimary;
             top.Add(valueLabel);
             wrap.Add(top);
 
             VisualElement track = new VisualElement();
-            track.style.height = 5;
+            track.style.height = 4;
             track.style.backgroundColor = new Color(0.10f, 0.14f, 0.22f, 0.95f);
-            track.style.borderTopLeftRadius = 3;
-            track.style.borderTopRightRadius = 3;
-            track.style.borderBottomLeftRadius = 3;
-            track.style.borderBottomRightRadius = 3;
+            track.style.borderTopLeftRadius = 2;
+            track.style.borderTopRightRadius = 2;
+            track.style.borderBottomLeftRadius = 2;
+            track.style.borderBottomRightRadius = 2;
             track.style.overflow = Overflow.Hidden;
 
             VisualElement fill = new VisualElement();
@@ -853,15 +974,15 @@ namespace Eidos
         {
             Button btn = new Button(onClick);
             btn.text = text;
-            btn.style.fontSize = 10;
+            btn.style.fontSize = 9.5f;
             btn.style.color = textPrimary;
             btn.style.backgroundColor = cardBg;
-            btn.style.paddingLeft = 8;
-            btn.style.paddingRight = 8;
-            btn.style.paddingTop = 4;
-            btn.style.paddingBottom = 4;
+            btn.style.paddingLeft = 7;
+            btn.style.paddingRight = 7;
+            btn.style.paddingTop = 3;
+            btn.style.paddingBottom = 3;
             btn.style.marginRight = 5;
-            btn.style.marginBottom = 5;
+            btn.style.marginBottom = 4;
             btn.style.borderTopLeftRadius = 6;
             btn.style.borderTopRightRadius = 6;
             btn.style.borderBottomLeftRadius = 6;
@@ -884,10 +1005,10 @@ namespace Eidos
             {
                 input.style.backgroundColor = new Color(0.03f, 0.045f, 0.075f, 0.95f);
                 input.style.color = textPrimary;
-                input.style.borderTopLeftRadius = 7;
-                input.style.borderTopRightRadius = 7;
-                input.style.borderBottomLeftRadius = 7;
-                input.style.borderBottomRightRadius = 7;
+                input.style.borderTopLeftRadius = 6;
+                input.style.borderTopRightRadius = 6;
+                input.style.borderBottomLeftRadius = 6;
+                input.style.borderBottomRightRadius = 6;
                 input.style.borderLeftWidth = 1;
                 input.style.borderRightWidth = 1;
                 input.style.borderTopWidth = 1;
@@ -896,8 +1017,8 @@ namespace Eidos
                 input.style.borderRightColor = borderColor;
                 input.style.borderTopColor = borderColor;
                 input.style.borderBottomColor = borderColor;
-                input.style.paddingLeft = 9;
-                input.style.paddingRight = 9;
+                input.style.paddingLeft = 7;
+                input.style.paddingRight = 7;
             }
         }
 

@@ -59,6 +59,16 @@ namespace Eidos
                 intensity = 0.80f;
                 reply = "Instead of jumping rigidly between canned animations, my affective controller integrates target states across Russell's two-dimensional valence-arousal circumplex. Watch the telemetry plot on the right: valence modulates brow contour, smile curvature, and chest resonance, while arousal scales gesture amplitude, blinking dynamics, and breathing tempo.";
             }
+            else if (MatchesAny(lower, "host", "github.io", "github pages", "static", "leak", "privacy", "credential", "locally hosted", "api key"))
+            {
+                topic = "hosting";
+                emotion = EmotionState.Thoughtful;
+                gesture = GestureType.Explain;
+                valence = 0.42f;
+                arousal = 0.22f;
+                intensity = 0.84f;
+                reply = "This WebGL demo is statically hosted directly on GitHub Pages with zero API keys bundled in the build, so credentials can never leak. Standalone mode runs locally in WebAssembly; to test a real LLM, connect the accompanying Python FastAPI backend so keys stay server-side, or enter your own temporary key in the BYOK LLM tab in memory only.";
+            }
             else if (MatchesAny(lower, "llm", "real ai", "actually", "simulated", "fake", "backend", "python", "architecture", "fastapi"))
             {
                 topic = "architecture";
