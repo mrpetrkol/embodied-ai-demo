@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:,">
   <title>EIDOS-01 — Embodied Affective Dialogue Prototype</title>
   <style>
     html, body {
@@ -107,18 +108,18 @@
 
     const config = {
       arguments: [],
-      dataUrl: "Build/docs.data.unityweb",
-      frameworkUrl: "Build/docs.framework.js.unityweb",
-      codeUrl: "Build/docs.wasm.unityweb",
+      dataUrl: "Build/docs.data.unityweb?v=2",
+      frameworkUrl: "Build/docs.framework.js.unityweb?v=2",
+      codeUrl: "Build/docs.wasm.unityweb?v=2",
       streamingAssetsUrl: "StreamingAssets",
       companyName: "Embodied AI Prototype",
       productName: "EIDOS-01",
-      productVersion: "1.0.0",
+      productVersion: "1.0.1",
       showBanner: showBanner
     };
 
     const script = document.createElement("script");
-    script.src = "Build/docs.loader.js";
+    script.src = "Build/docs.loader.js?v=2";
     script.onload = () => {
       createUnityInstance(canvas, config, (progress) => {
         barFill.style.width = Math.round(progress * 100) + "%";

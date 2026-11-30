@@ -7,7 +7,10 @@ namespace Eidos
         public AffectiveStateMachine StateMachine;
         public Transform HeadBone;
         public Transform UpperChestBone;
-
+        public Mesh SphereMesh;
+        public Mesh CylinderMesh;
+        public Mesh CapsuleMesh;
+        public Shader LitShader;
         private Transform rigRoot;
         private Transform leftEyeRoot;
         private Transform rightEyeRoot;
@@ -79,9 +82,8 @@ namespace Eidos
             Transform existing = HeadBone.Find("EidosVisorRig");
             if (existing != null) Destroy(existing.gameObject);
 
-            Shader litShader = Shader.Find("Universal Render Pipeline/Lit");
+            Shader litShader = LitShader != null ? LitShader : Shader.Find("Universal Render Pipeline/Lit");
             if (litShader == null) litShader = Shader.Find("Standard");
-
             visorMaterial = CreateMaterial(litShader, new Color(0.018f, 0.025f, 0.042f, 1f), 0.96f, 0.30f, Color.black);
             maskMaterial = CreateMaterial(litShader, new Color(0.016f, 0.022f, 0.038f, 1f), 0.92f, 0.25f, Color.black);
 
@@ -464,15 +466,32 @@ namespace Eidos
             return mat;
         }
 
-        private static GameObject CreatePrimitiveNoCollider(PrimitiveType type, string name, Transform parent, Material material)
+        private GameObject CreatePrimitiveNoCollider(PrimitiveType type, string name, Transform parent, Material material)
         {
-            GameObject go = GameObject.CreatePrimitive(type);
-            go.name = name;
-            Collider col = go.GetComponent<Collider>();
-            if (col != null) Destroy(col);
+            Mesh targetMesh = null;
+            if (type == PrimitiveType.Sphere) targetMesh = SphereMesh;
+            else if (type == PrimitiveType.Cylinder) targetMesh = CylinderMesh;
+            else if (type == PrimitiveType.Capsule) targetMesh = CapsuleMesh;
+
+            GameObject go;
+            if (targetMesh != null)
+            {
+                go = new GameObject(name);
+                MeshFilter mf = go.AddComponent<MeshFilter>();
+                mf.sharedMesh = targetMesh;
+                MeshRenderer mr = go.AddComponent<MeshRenderer>();
+                if (material != null) mr.sharedMaterial = material;
+            }
+            else
+            {
+                go = GameObject.CreatePrimitive(type);
+                go.name = name;
+                Collider col = go.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                Renderer r = go.GetComponent<Renderer>();
+                if (r != null && material != null) r.sharedMaterial = material;
+            }
             go.transform.SetParent(parent, false);
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null && material != null) r.sharedMaterial = material;
             return go;
         }
     }
