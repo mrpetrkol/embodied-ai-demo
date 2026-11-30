@@ -42,6 +42,14 @@ mergeInto(LibraryManager.library, {
         clearTimeout(window.__eidosStartTimer);
         window.__eidosStartTimer = null;
       }
+      if (window.__eidosWatchdogTimer) {
+        clearTimeout(window.__eidosWatchdogTimer);
+        window.__eidosWatchdogTimer = null;
+      }
+      if (window.__eidosVoiceWaitTimer) {
+        clearTimeout(window.__eidosVoiceWaitTimer);
+        window.__eidosVoiceWaitTimer = null;
+      }
       if (window.__eidosTtsAbort) {
         try { window.__eidosTtsAbort.abort(); } catch (e) {}
         window.__eidosTtsAbort = null;
@@ -145,8 +153,29 @@ mergeInto(LibraryManager.library, {
         clearInterval(window.__eidosPulseTimer);
         window.__eidosPulseTimer = null;
       }
+      if (window.__eidosWatchdogTimer) {
+        clearTimeout(window.__eidosWatchdogTimer);
+        window.__eidosWatchdogTimer = null;
+      }
       if (typeof SendMessage === 'function' && targetObj) {
         SendMessage(targetObj, 'OnExternalSpeechEnded', '');
+      }
+    }
+
+    function notifyAutoplayBlocked() {
+      if (gen !== window.__eidosSpeechGen) return;
+      stopAllSpeech();
+      if (window.__eidosDom && typeof window.__eidosDom.showAudioPrompt === 'function') {
+        window.__eidosDom.showAudioPrompt();
+      }
+      if (typeof SendMessage === 'function' && targetObj) {
+        SendMessage(targetObj, 'OnExternalSpeechBlocked', '');
+      }
+    }
+
+    function hidePromptIfShown() {
+      if (window.__eidosDom && typeof window.__eidosDom.hideAudioPrompt === 'function') {
+        window.__eidosDom.hideAudioPrompt();
       }
     }
 
@@ -289,13 +318,7 @@ mergeInto(LibraryManager.library, {
       }
     }
 
-    function speakWithWebSpeech() {
-      if (gen !== window.__eidosSpeechGen) return;
-      if (!('speechSynthesis' in window)) {
-        playFallbackChimes(text, rate, pitch, volume);
-        return;
-      }
-
+    function readVoices() {
       var voices = [];
       try {
         voices = window.speechSynthesis.getVoices();
@@ -303,12 +326,12 @@ mergeInto(LibraryManager.library, {
       if ((!voices || voices.length === 0) && window.__eidosVoices && window.__eidosVoices.length > 0) {
         voices = window.__eidosVoices;
       }
-      if (!voices || voices.length === 0) {
-        playFallbackChimes(text, rate, pitch, volume);
-        return;
-      }
+      return voices || [];
+    }
 
-      var picked = pickBestVoice(voices);
+    function startWebSpeechWithVoices(voices) {
+      if (gen !== window.__eidosSpeechGen) return;
+      var picked = voices && voices.length > 0 ? pickBestVoice(voices) : null;
       var chunks = splitClausesWithOffsets(text);
       var chunkIdx = 0;
 
@@ -335,11 +358,18 @@ mergeInto(LibraryManager.library, {
         utter.pitch = finalPitch;
         utter.volume = Math.max(0.50, Math.min(1.0, volume));
 
+        var sawStart = false;
         var sawBoundary = false;
         var chunkStartMs = Date.now();
 
         utter.onstart = function () {
           if (gen !== window.__eidosSpeechGen) return;
+          sawStart = true;
+          hidePromptIfShown();
+          if (window.__eidosWatchdogTimer) {
+            clearTimeout(window.__eidosWatchdogTimer);
+            window.__eidosWatchdogTimer = null;
+          }
           chunkStartMs = Date.now();
           notifyProgress(ch.startChar);
           notifyPulse();
@@ -369,6 +399,10 @@ mergeInto(LibraryManager.library, {
 
         utter.onend = function () {
           if (gen !== window.__eidosSpeechGen) return;
+          if (window.__eidosWatchdogTimer) {
+            clearTimeout(window.__eidosWatchdogTimer);
+            window.__eidosWatchdogTimer = null;
+          }
           if (window.__eidosPulseTimer) {
             clearInterval(window.__eidosPulseTimer);
             window.__eidosPulseTimer = null;
@@ -385,14 +419,32 @@ mergeInto(LibraryManager.library, {
 
         utter.onerror = function (ev) {
           if (gen !== window.__eidosSpeechGen) return;
+          if (window.__eidosWatchdogTimer) {
+            clearTimeout(window.__eidosWatchdogTimer);
+            window.__eidosWatchdogTimer = null;
+          }
           if (window.__eidosPulseTimer) {
             clearInterval(window.__eidosPulseTimer);
             window.__eidosPulseTimer = null;
           }
           var errKind = ev && ev.error ? ev.error : '';
           if (errKind === 'canceled' || errKind === 'interrupted') return;
+          if (errKind === 'not-allowed') {
+            notifyAutoplayBlocked();
+            return;
+          }
           playFallbackChimes(text.slice(ch.startChar), rate, pitch, volume);
         };
+
+        if (chunkIdx === 0) {
+          window.__eidosWatchdogTimer = setTimeout(function () {
+            if (gen !== window.__eidosSpeechGen || sawStart) return;
+            var hasActivation = navigator.userActivation ? !!navigator.userActivation.hasBeenActive : true;
+            if (!hasActivation) {
+              notifyAutoplayBlocked();
+            }
+          }, 950);
+        }
 
         try {
           window.speechSynthesis.speak(utter);
@@ -402,6 +454,37 @@ mergeInto(LibraryManager.library, {
       }
 
       window.__eidosStartTimer = setTimeout(speakNextChunk, 45);
+    }
+
+    function speakWithWebSpeech() {
+      if (gen !== window.__eidosSpeechGen) return;
+      if (!('speechSynthesis' in window)) {
+        playFallbackChimes(text, rate, pitch, volume);
+        return;
+      }
+      var voices = readVoices();
+      if (voices.length > 0) {
+        startWebSpeechWithVoices(voices);
+        return;
+      }
+      var started = false;
+      var finishWait = function () {
+        if (started || gen !== window.__eidosSpeechGen) return;
+        started = true;
+        if (window.__eidosVoiceWaitTimer) {
+          clearTimeout(window.__eidosVoiceWaitTimer);
+          window.__eidosVoiceWaitTimer = null;
+        }
+        startWebSpeechWithVoices(readVoices());
+      };
+      try {
+        window.speechSynthesis.onvoiceschanged = function () {
+          var v = window.speechSynthesis.getVoices();
+          if (v && v.length > 0) window.__eidosVoices = v;
+          finishWait();
+        };
+      } catch (e) {}
+      window.__eidosVoiceWaitTimer = setTimeout(finishWait, 550);
     }
 
     function speakWithOpenAiTts() {
@@ -439,6 +522,7 @@ mergeInto(LibraryManager.library, {
 
         audio.onplay = function () {
           if (gen !== window.__eidosSpeechGen) return;
+          hidePromptIfShown();
           notifyPulse();
           if (window.__eidosPulseTimer) clearInterval(window.__eidosPulseTimer);
           window.__eidosPulseTimer = setInterval(function () {
@@ -473,8 +557,12 @@ mergeInto(LibraryManager.library, {
 
         var playPromise = audio.play();
         if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(function () {
+          playPromise.catch(function (err) {
             if (gen !== window.__eidosSpeechGen) return;
+            if (err && err.name === 'NotAllowedError') {
+              notifyAutoplayBlocked();
+              return;
+            }
             speakWithWebSpeech();
           });
         }
@@ -509,6 +597,14 @@ mergeInto(LibraryManager.library, {
       clearTimeout(window.__eidosStartTimer);
       window.__eidosStartTimer = null;
     }
+    if (window.__eidosWatchdogTimer) {
+      clearTimeout(window.__eidosWatchdogTimer);
+      window.__eidosWatchdogTimer = null;
+    }
+    if (window.__eidosVoiceWaitTimer) {
+      clearTimeout(window.__eidosVoiceWaitTimer);
+      window.__eidosVoiceWaitTimer = null;
+    }
     if (window.__eidosTtsAbort) {
       try { window.__eidosTtsAbort.abort(); } catch (e) {}
       window.__eidosTtsAbort = null;
@@ -526,6 +622,12 @@ mergeInto(LibraryManager.library, {
     }
     if ('speechSynthesis' in window) {
       try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+  },
+  EidosHideAudioPrompt: function () {
+    if (typeof window === 'undefined' || !window.__eidosDom) return;
+    if (typeof window.__eidosDom.hideAudioPrompt === 'function') {
+      window.__eidosDom.hideAudioPrompt();
     }
   },
   EidosOpenByokModal: function (endpointPtr, modelPtr, keyPtr) {

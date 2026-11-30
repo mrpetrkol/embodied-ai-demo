@@ -25,7 +25,11 @@ namespace Eidos
         private int lastLatencyMs = 0;
         private bool externalSpeechDone = true;
         private bool isSpeakingTurn = false;
+        private bool isOpeningGreetingTurn = false;
         private bool activeAllowAudio = false;
+        private ChatResponsePayload activeResponsePayload = null;
+        private ChatResponsePayload pendingBlockedGreeting = null;
+        private Coroutine openingRoutine;
         private bool stimulusLocked = false;
         private EmotionState lockedEmotion = EmotionState.Curious;
         private GestureType lockedGesture = GestureType.None;
@@ -70,7 +74,7 @@ namespace Eidos
                 Hud.OnStimulusLockChanged += HandleStimulusLockChanged;
             }
 
-            StartCoroutine(RunOpeningGreeting());
+            openingRoutine = StartCoroutine(RunOpeningGreeting());
         }
 
         private void Update()
@@ -98,7 +102,17 @@ namespace Eidos
                 latency_ms = 0,
                 memory_turns = 0
             };
-            yield return StartCoroutine(PlayResponseSequence(intro, false));
+            isOpeningGreetingTurn = true;
+            yield return StartCoroutine(PlayResponseSequence(intro, true, true));
+            isOpeningGreetingTurn = false;
+        }
+
+        private IEnumerator ReplayOpeningVoiceOnly(ChatResponsePayload intro)
+        {
+            if (intro == null) yield break;
+            isOpeningGreetingTurn = true;
+            yield return StartCoroutine(PlayResponseSequence(intro, true, false));
+            isOpeningGreetingTurn = false;
         }
 
         private void HandleUserTyping()
@@ -113,17 +127,36 @@ namespace Eidos
         private void HandleSubmitMessage(string message)
         {
             if (turnInFlight || string.IsNullOrWhiteSpace(message)) return;
+            if (openingRoutine != null)
+            {
+                StopCoroutine(openingRoutine);
+                openingRoutine = null;
+                isOpeningGreetingTurn = false;
+                isSpeakingTurn = false;
+                VoiceBridge?.Stop();
+            }
+            pendingBlockedGreeting = null;
+            VoiceBridge?.HideAudioUnlockPrompt();
             if (activeTurnRoutine != null) StopCoroutine(activeTurnRoutine);
             activeTurnRoutine = StartCoroutine(ExecuteConversationTurn(message.Trim()));
         }
 
         private void HandleResetConversation()
         {
+            if (openingRoutine != null)
+            {
+                StopCoroutine(openingRoutine);
+                openingRoutine = null;
+            }
             if (activeTurnRoutine != null) StopCoroutine(activeTurnRoutine);
             VoiceBridge?.Stop();
+            VoiceBridge?.HideAudioUnlockPrompt();
             externalSpeechDone = true;
             isSpeakingTurn = false;
+            isOpeningGreetingTurn = false;
             activeAllowAudio = false;
+            pendingBlockedGreeting = null;
+            activeResponsePayload = null;
             activeFullText = string.Empty;
             activeRevealedChars = 0;
             activeSpeechBaseCharOffset = 0;
@@ -150,7 +183,7 @@ namespace Eidos
                 StartCoroutine(BackendClient.ResetSession(sessionId));
             }
             sessionId = "eidos-" + Guid.NewGuid().ToString("N").Substring(0, 10);
-            StartCoroutine(RunOpeningGreeting());
+            openingRoutine = StartCoroutine(RunOpeningGreeting());
         }
 
         private void HandleResetCamera()
@@ -165,6 +198,8 @@ namespace Eidos
             if (!enabled)
             {
                 VoiceBridge.Stop();
+                VoiceBridge.HideAudioUnlockPrompt();
+                pendingBlockedGreeting = null;
                 externalSpeechDone = true;
             }
             else if (isSpeakingTurn && activeAllowAudio && !string.IsNullOrWhiteSpace(activeFullText))
@@ -260,6 +295,36 @@ namespace Eidos
         public void OnExternalSpeechEnded(string unused)
         {
             externalSpeechDone = true;
+        }
+
+        public void OnExternalSpeechBlocked(string unused)
+        {
+            externalSpeechDone = true;
+            if (isOpeningGreetingTurn && activeResponsePayload != null)
+            {
+                pendingBlockedGreeting = activeResponsePayload;
+            }
+        }
+
+        public void OnExternalAudioUnlocked(string source)
+        {
+            VoiceBridge?.HideAudioUnlockPrompt();
+            if (turnInFlight || VoiceBridge == null || !VoiceBridge.VoiceEnabled) return;
+
+            if (isSpeakingTurn && isOpeningGreetingTurn && activeAllowAudio)
+            {
+                pendingBlockedGreeting = null;
+                SpeakRemainingFromCurrentPosition();
+                return;
+            }
+
+            if (source == "pill" && !isSpeakingTurn && pendingBlockedGreeting != null)
+            {
+                ChatResponsePayload replay = pendingBlockedGreeting;
+                pendingBlockedGreeting = null;
+                if (openingRoutine != null) StopCoroutine(openingRoutine);
+                openingRoutine = StartCoroutine(ReplayOpeningVoiceOnly(replay));
+            }
         }
 
         public void OnExternalByokConfigured(string jsonPayload)
@@ -547,16 +612,17 @@ namespace Eidos
                 yield return new WaitForSeconds(thinkDelay);
             }
 
-            yield return StartCoroutine(PlayResponseSequence(response, true));
+            yield return StartCoroutine(PlayResponseSequence(response, true, true));
 
             turnInFlight = false;
             Hud?.SetInputEnabled(true);
         }
 
-        private IEnumerator PlayResponseSequence(ChatResponsePayload response, bool speakAudio)
+        private IEnumerator PlayResponseSequence(ChatResponsePayload response, bool speakAudio, bool appendBubble)
         {
             if (response == null) yield break;
 
+            activeResponsePayload = response;
             turnAutoEmotion = AffectiveCatalog.ParseEmotion(response.emotion);
             turnAutoGesture = AffectiveCatalog.ParseGesture(response.gesture);
             turnAutoValence = response.valence;
@@ -578,7 +644,7 @@ namespace Eidos
 
             string fullText = response.reply ?? string.Empty;
             activeFullText = fullText;
-            activeRevealedChars = 0;
+            activeRevealedChars = appendBubble ? 0 : fullText.Length;
             activeEmotion = emotion;
             activeGesture = gesture;
             activeValence = valence;
@@ -597,7 +663,7 @@ namespace Eidos
             bool usingVoice = speakAudio && VoiceBridge != null && VoiceBridge.Speak(fullText, emotion, valence, arousal, ttsEp, ttsKey);
             externalSpeechDone = !usingVoice;
 
-            float textDuration = Mathf.Clamp(fullText.Length * 0.042f, 2.4f, 8.0f);
+            float textDuration = appendBubble ? Mathf.Clamp(fullText.Length * 0.042f, 2.4f, 8.0f) : 0.8f;
             float estVoice = WebVoiceBridge.EstimateSpeechDuration(fullText, prosodyRate);
             activeMaxVoiceDuration = Mathf.Clamp(estVoice + 3.0f, 3.6f, 26.0f);
 
@@ -614,23 +680,33 @@ namespace Eidos
                 StateMachine.SetPhase(AgentPhase.Speaking);
             }
 
-            Hud?.BeginAgentMessage(emotion, response.simulated, response.latency_ms);
+            if (appendBubble)
+            {
+                Hud?.BeginAgentMessage(emotion, response.simulated, response.latency_ms);
+            }
+            else
+            {
+                Hud?.UpdateActiveAgentEmotion(emotion);
+            }
 
             int lastCharCount = -1;
             while (activeElapsed < textDuration || (!externalSpeechDone && activeElapsed < activeMaxVoiceDuration))
             {
                 activeElapsed += Time.deltaTime;
-                float textNorm = Mathf.Clamp01(activeElapsed / textDuration);
                 float speechSpan = !externalSpeechDone ? activeMaxVoiceDuration : textDuration;
                 float speechNorm = Mathf.Clamp01(activeElapsed / Mathf.Max(0.5f, speechSpan));
                 StateMachine?.UpdateSpeechProgress(speechNorm);
 
-                int chars = Mathf.Clamp(Mathf.CeilToInt(textNorm * fullText.Length), 0, fullText.Length);
-                activeRevealedChars = chars;
-                if (chars != lastCharCount)
+                if (appendBubble)
                 {
-                    lastCharCount = chars;
-                    Hud?.UpdateStreamingText(fullText.Substring(0, chars));
+                    float textNorm = Mathf.Clamp01(activeElapsed / textDuration);
+                    int chars = Mathf.Clamp(Mathf.CeilToInt(textNorm * fullText.Length), 0, fullText.Length);
+                    activeRevealedChars = chars;
+                    if (chars != lastCharCount)
+                    {
+                        lastCharCount = chars;
+                        Hud?.UpdateStreamingText(fullText.Substring(0, chars));
+                    }
                 }
                 yield return null;
             }
@@ -638,7 +714,7 @@ namespace Eidos
             isSpeakingTurn = false;
             activeAllowAudio = false;
             activeRevealedChars = fullText.Length;
-            Hud?.UpdateStreamingText(fullText);
+            if (appendBubble) Hud?.UpdateStreamingText(fullText);
             StateMachine?.UpdateSpeechProgress(1f);
             StateMachine?.SetPhase(AgentPhase.Idle);
         }

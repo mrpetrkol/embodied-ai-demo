@@ -31,6 +31,9 @@ namespace Eidos
 
         [DllImport("__Internal")]
         private static extern void EidosStopSpeech();
+
+        [DllImport("__Internal")]
+        private static extern void EidosHideAudioPrompt();
 #endif
 
         private void Start()
@@ -164,6 +167,13 @@ namespace Eidos
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
             EidosStopSpeech();
+#endif
+        }
+
+        public void HideAudioUnlockPrompt()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            EidosHideAudioPrompt();
 #endif
         }
     }

@@ -196,6 +196,41 @@
       box-shadow: 0 0 0 2px rgba(56, 182, 255, 0.25);
       z-index: 25;
     }
+    #audio-unlock-pill {
+      position: absolute;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 15px;
+      border-radius: 999px;
+      border: 1px solid rgba(56, 182, 255, 0.62);
+      background: rgba(11, 18, 30, 0.92);
+      color: #eaf2fc;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(10px);
+      z-index: 35;
+    }
+    #audio-unlock-pill:hover {
+      background: rgba(20, 36, 58, 0.96);
+      border-color: #54ccff;
+    }
+    #audio-unlock-pill.visible {
+      display: inline-flex;
+    }
+    .audio-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #38c9ff;
+      box-shadow: 0 0 8px #38c9ff;
+    }
   </style>
 </head>
 <body>
@@ -234,6 +269,10 @@
       <div class="bar-track"><div id="bar-fill" class="bar-fill"></div></div>
     </div>
     <div id="banner"></div>
+    <button id="audio-unlock-pill" type="button">
+      <span class="audio-dot"></span>
+      <span>Click to hear EIDOS-01 intro</span>
+    </button>
   </div>
   <script>
     const canvas = document.getElementById("unity-canvas");
@@ -248,10 +287,13 @@
     const byokClear = document.getElementById("byok-clear");
     const byokDone = document.getElementById("byok-done");
     const domField = document.getElementById("dom-field-overlay");
+    const audioUnlockPill = document.getElementById("audio-unlock-pill");
 
     let unityInstanceRef = null;
     let activeFieldId = null;
     let activeSubmitOnEnter = false;
+    let audioPromptVisible = false;
+    let gestureUnlockTimer = null;
 
     const presets = {
       openai: ["https://api.openai.com/v1/chat/completions", "gpt-4o-mini"],
@@ -351,7 +393,44 @@
       closeDomField();
     });
 
+    function hideAudioPromptInternal() {
+      audioPromptVisible = false;
+      if (gestureUnlockTimer) {
+        clearTimeout(gestureUnlockTimer);
+        gestureUnlockTimer = null;
+      }
+      audioUnlockPill.classList.remove("visible");
+    }
+
+    audioUnlockPill.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hideAudioPromptInternal();
+      if (unityInstanceRef) {
+        unityInstanceRef.SendMessage("EidosSystem", "OnExternalAudioUnlocked", "pill");
+      }
+    });
+
+    canvas.addEventListener("pointerdown", () => {
+      if (!audioPromptVisible) return;
+      if (gestureUnlockTimer) clearTimeout(gestureUnlockTimer);
+      gestureUnlockTimer = setTimeout(() => {
+        gestureUnlockTimer = null;
+        if (!audioPromptVisible) return;
+        hideAudioPromptInternal();
+        if (unityInstanceRef) {
+          unityInstanceRef.SendMessage("EidosSystem", "OnExternalAudioUnlocked", "gesture");
+        }
+      }, 65);
+    });
+
     window.__eidosDom = {
+      showAudioPrompt: function () {
+        audioPromptVisible = true;
+        audioUnlockPill.classList.add("visible");
+      },
+      hideAudioPrompt: function () {
+        hideAudioPromptInternal();
+      },
       openByok: function (endpoint, model, key) {
         closeDomField();
         if (endpoint) byokEndpoint.value = endpoint;
@@ -394,18 +473,18 @@
 
     const config = {
       arguments: [],
-      dataUrl: "Build/docs.data.unityweb?v=8",
-      frameworkUrl: "Build/docs.framework.js.unityweb?v=8",
-      codeUrl: "Build/docs.wasm.unityweb?v=8",
+      dataUrl: "Build/docs.data.unityweb?v=9",
+      frameworkUrl: "Build/docs.framework.js.unityweb?v=9",
+      codeUrl: "Build/docs.wasm.unityweb?v=9",
       streamingAssetsUrl: "StreamingAssets",
       companyName: "Embodied AI Prototype",
       productName: "EIDOS-01",
-      productVersion: "1.0.7",
+      productVersion: "1.0.8",
       showBanner: showBanner
     };
 
     const script = document.createElement("script");
-    script.src = "Build/docs.loader.js?v=8";
+    script.src = "Build/docs.loader.js?v=9";
     script.onload = () => {
       createUnityInstance(canvas, config, (progress) => {
         barFill.style.width = Math.round(progress * 100) + "%";
