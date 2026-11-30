@@ -1,5 +1,7 @@
 # EIDOS-01 — Embodied Interactive Dialogue & Affective Synthesis Prototype
 
+**[Live WebGL Demo (GitHub Pages)](https://mrpetrkol.github.io/embodied-ai-demo/)**
+
 ![EIDOS-01 Speaking & Open Presentation Gesture](media/eidos_dialogue.png)
 
 **EIDOS-01** is a compact, full-stack embodied AI avatar prototype built with **Unity 6 (URP + C# + UI Toolkit)** and a **Python FastAPI** dialogue backend. It demonstrates real-time affective character animation, decoupled LLM orchestration, explicit simulation-vs-AI telemetry, and static WebGL deployment suitable for GitHub Pages.
