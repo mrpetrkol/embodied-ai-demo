@@ -16,6 +16,7 @@ namespace Eidos
         public float GestureElapsed { get; private set; } = 0f;
         public float SpeechEnergy { get; private set; } = 0f;
         public float EmotionIntensity { get; private set; } = 0.6f;
+        public bool AffectLocked { get; set; } = false;
         public Color CurrentAccentColor { get; private set; } = new Color(0.20f, 0.78f, 1.00f);
 
         public IReadOnlyList<Vector2> Trajectory => trajectory;
@@ -56,11 +57,14 @@ namespace Eidos
             {
                 idleTime = 0f;
                 targetEngagement = 0.92f;
-                CurrentEmotion = EmotionState.Thoughtful;
-                targetValence = Mathf.Lerp(targetValence, 0.12f, 0.5f);
-                targetArousal = Mathf.Lerp(targetArousal, -0.18f, 0.5f);
-                targetAccentColor = AffectiveCatalog.GetAccentColor(EmotionState.Thoughtful);
-                TriggerGesture(GestureType.Ponder, 4.0f, 0.95f);
+                if (!AffectLocked)
+                {
+                    CurrentEmotion = EmotionState.Thoughtful;
+                    targetValence = Mathf.Lerp(targetValence, 0.12f, 0.5f);
+                    targetArousal = Mathf.Lerp(targetArousal, -0.18f, 0.5f);
+                    targetAccentColor = AffectiveCatalog.GetAccentColor(EmotionState.Thoughtful);
+                    TriggerGesture(GestureType.Ponder, 4.0f, 0.95f);
+                }
             }
             else if (phase == AgentPhase.Idle)
             {
@@ -152,7 +156,7 @@ namespace Eidos
         {
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
 
-            if (Phase == AgentPhase.Idle)
+            if (Phase == AgentPhase.Idle && !AffectLocked)
             {
                 idleTime += dt;
                 if (idleTime > 12f)

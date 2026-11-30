@@ -153,7 +153,7 @@ namespace Eidos
         public event Action<string> OnBackendUrlChanged;
         public event Action<string> OnPingBackendRequested;
         public event Action<string, string, string> OnByokConfigChanged;
-        public event Action<EmotionState, GestureType> OnStimulusRequested;
+        public event Action<bool, EmotionState, GestureType> OnStimulusLockChanged;
 
         public bool IsPointerOverUi => hoveredPanels > 0;
 
@@ -162,6 +162,10 @@ namespace Eidos
         private bool byokPopoverOpen = false;
         private TransportMode currentTransportMode = TransportMode.LocalDemo;
         private bool voiceEnabled = true;
+        private GestureType selectedStimulus = GestureType.None;
+        private Button autoStimBtn;
+        private readonly Dictionary<GestureType, Button> stimulusButtons = new Dictionary<GestureType, Button>();
+        private readonly Dictionary<GestureType, EmotionState> stimulusEmotions = new Dictionary<GestureType, EmotionState>();
 
         private Label modeBadgeLabel;
         private VisualElement modeBadgePill;
@@ -388,13 +392,18 @@ namespace Eidos
             VisualElement stimWrap = new VisualElement();
             stimWrap.style.flexDirection = FlexDirection.Row;
             stimWrap.style.flexWrap = Wrap.Wrap;
-            stimWrap.Add(CreateChipButton("Greet", () => OnStimulusRequested?.Invoke(EmotionState.Joyful, GestureType.Greet)));
-            stimWrap.Add(CreateChipButton("Explain", () => OnStimulusRequested?.Invoke(EmotionState.Curious, GestureType.Explain)));
-            stimWrap.Add(CreateChipButton("Ponder", () => OnStimulusRequested?.Invoke(EmotionState.Thoughtful, GestureType.Ponder)));
-            stimWrap.Add(CreateChipButton("Empathy", () => OnStimulusRequested?.Invoke(EmotionState.Empathetic, GestureType.Empathy)));
-            stimWrap.Add(CreateChipButton("Surprise", () => OnStimulusRequested?.Invoke(EmotionState.Surprised, GestureType.Surprise)));
-            stimWrap.Add(CreateChipButton("Skeptical", () => OnStimulusRequested?.Invoke(EmotionState.Skeptical, GestureType.Skeptical)));
+            stimulusButtons.Clear();
+            stimulusEmotions.Clear();
+            autoStimBtn = CreateChipButton("Auto", () => SelectStimulus(GestureType.None, EmotionState.Curious));
+            stimWrap.Add(autoStimBtn);
+            AddStimulusChip(stimWrap, "Greet", EmotionState.Joyful, GestureType.Greet);
+            AddStimulusChip(stimWrap, "Explain", EmotionState.Curious, GestureType.Explain);
+            AddStimulusChip(stimWrap, "Ponder", EmotionState.Thoughtful, GestureType.Ponder);
+            AddStimulusChip(stimWrap, "Empathy", EmotionState.Empathetic, GestureType.Empathy);
+            AddStimulusChip(stimWrap, "Surprise", EmotionState.Surprised, GestureType.Surprise);
+            AddStimulusChip(stimWrap, "Skeptical", EmotionState.Skeptical, GestureType.Skeptical);
             telemetryBody.Add(stimWrap);
+            RefreshStimulusStyles();
 
             Label connHeader = new Label("INFERENCE TRANSPORT");
             connHeader.style.fontSize = 9;
@@ -941,6 +950,76 @@ namespace Eidos
             UpdateSignedBar(valenceFill, valenceNumLabel, state.Valence, accent);
             UpdateSignedBar(arousalFill, arousalNumLabel, state.Arousal, accent);
             UpdateUnsignedBar(speechFill, speechNumLabel, state.SpeechEnergy, accent);
+        }
+
+        public void ClearStimulusSelection()
+        {
+            selectedStimulus = GestureType.None;
+            RefreshStimulusStyles();
+        }
+
+        private void AddStimulusChip(VisualElement parent, string label, EmotionState emotion, GestureType gesture)
+        {
+            Button btn = CreateChipButton(label, () => ToggleStimulus(gesture, emotion));
+            stimulusButtons[gesture] = btn;
+            stimulusEmotions[gesture] = emotion;
+            parent.Add(btn);
+        }
+
+        private void ToggleStimulus(GestureType gesture, EmotionState emotion)
+        {
+            if (selectedStimulus == gesture)
+            {
+                SelectStimulus(GestureType.None, EmotionState.Curious);
+            }
+            else
+            {
+                SelectStimulus(gesture, emotion);
+            }
+        }
+
+        private void SelectStimulus(GestureType gesture, EmotionState emotion)
+        {
+            selectedStimulus = gesture;
+            RefreshStimulusStyles();
+            OnStimulusLockChanged?.Invoke(gesture != GestureType.None, emotion, gesture);
+        }
+
+        private void RefreshStimulusStyles()
+        {
+            if (autoStimBtn != null)
+            {
+                bool autoActive = selectedStimulus == GestureType.None;
+                autoStimBtn.style.backgroundColor = autoActive ? new Color(0.14f, 0.46f, 0.76f, 0.92f) : cardBg;
+                Color b = autoActive ? ethBlue : borderColor;
+                autoStimBtn.style.borderLeftColor = b;
+                autoStimBtn.style.borderRightColor = b;
+                autoStimBtn.style.borderTopColor = b;
+                autoStimBtn.style.borderBottomColor = b;
+            }
+
+            foreach (KeyValuePair<GestureType, Button> kv in stimulusButtons)
+            {
+                bool active = kv.Key == selectedStimulus;
+                Button btn = kv.Value;
+                if (active)
+                {
+                    Color accent = AffectiveCatalog.GetAccentColor(stimulusEmotions[kv.Key]);
+                    btn.style.backgroundColor = new Color(accent.r * 0.34f, accent.g * 0.34f, accent.b * 0.34f, 0.95f);
+                    btn.style.borderLeftColor = accent;
+                    btn.style.borderRightColor = accent;
+                    btn.style.borderTopColor = accent;
+                    btn.style.borderBottomColor = accent;
+                }
+                else
+                {
+                    btn.style.backgroundColor = cardBg;
+                    btn.style.borderLeftColor = borderColor;
+                    btn.style.borderRightColor = borderColor;
+                    btn.style.borderTopColor = borderColor;
+                    btn.style.borderBottomColor = borderColor;
+                }
+            }
         }
 
         private void SelectTransportMode(TransportMode mode)

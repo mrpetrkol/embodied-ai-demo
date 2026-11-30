@@ -25,6 +25,9 @@ namespace Eidos
         private int lastLatencyMs = 0;
         private bool externalSpeechDone = true;
         private bool isSpeakingTurn = false;
+        private bool stimulusLocked = false;
+        private EmotionState lockedEmotion = EmotionState.Curious;
+        private GestureType lockedGesture = GestureType.None;
         private string activeFullText = string.Empty;
         private int activeRevealedChars = 0;
         private float activeValence = 0.2f;
@@ -51,7 +54,7 @@ namespace Eidos
                 Hud.OnBackendUrlChanged += HandleBackendUrlChanged;
                 Hud.OnPingBackendRequested += HandlePingBackend;
                 Hud.OnByokConfigChanged += HandleByokConfigChanged;
-                Hud.OnStimulusRequested += HandleStimulusRequested;
+                Hud.OnStimulusLockChanged += HandleStimulusLockChanged;
             }
 
             StartCoroutine(RunOpeningGreeting());
@@ -113,9 +116,16 @@ namespace Eidos
             lastLatencyMs = 0;
             localEngine.Reset();
             byokHistory.Clear();
-            if (StateMachine != null) StateMachine.ResetState();
+            stimulusLocked = false;
+            lockedGesture = GestureType.None;
+            if (StateMachine != null)
+            {
+                StateMachine.AffectLocked = false;
+                StateMachine.ResetState();
+            }
             if (Hud != null)
             {
+                Hud.ClearStimulusSelection();
                 Hud.ClearTranscript();
                 Hud.SetInputEnabled(true);
             }
@@ -293,10 +303,19 @@ namespace Eidos
             }));
         }
 
-        private void HandleStimulusRequested(EmotionState emotion, GestureType gesture)
+        private void HandleStimulusLockChanged(bool locked, EmotionState emotion, GestureType gesture)
         {
-            if (turnInFlight || StateMachine == null) return;
-            StateMachine.TriggerStimulus(emotion, gesture);
+            stimulusLocked = locked;
+            lockedEmotion = emotion;
+            lockedGesture = gesture;
+            if (StateMachine != null)
+            {
+                StateMachine.AffectLocked = locked;
+                if (locked && !turnInFlight)
+                {
+                    StateMachine.TriggerStimulus(emotion, gesture);
+                }
+            }
         }
 
         private IEnumerator ExecuteConversationTurn(string userMessage)
@@ -409,8 +428,16 @@ namespace Eidos
         {
             if (response == null) yield break;
 
-            EmotionState emotion = AffectiveCatalog.ParseEmotion(response.emotion);
-            GestureType gesture = AffectiveCatalog.ParseGesture(response.gesture);
+            EmotionState emotion = stimulusLocked ? lockedEmotion : AffectiveCatalog.ParseEmotion(response.emotion);
+            GestureType gesture = stimulusLocked ? lockedGesture : AffectiveCatalog.ParseGesture(response.gesture);
+            float valence = response.valence;
+            float arousal = response.arousal;
+            if (stimulusLocked)
+            {
+                Vector2 coords = AffectiveCatalog.GetDefaultCoordinates(lockedEmotion);
+                valence = coords.x;
+                arousal = coords.y;
+            }
             lastLatencyMs = response.latency_ms;
 
             Hud?.SetModeBadge(response.simulated, response.provider);
@@ -418,11 +445,11 @@ namespace Eidos
             string fullText = response.reply ?? string.Empty;
             activeFullText = fullText;
             activeRevealedChars = 0;
-            activeValence = response.valence;
-            activeArousal = response.arousal;
+            activeValence = valence;
+            activeArousal = arousal;
             isSpeakingTurn = true;
 
-            bool usingVoice = speakAudio && VoiceBridge != null && VoiceBridge.Speak(fullText, response.valence, response.arousal);
+            bool usingVoice = speakAudio && VoiceBridge != null && VoiceBridge.Speak(fullText, valence, arousal);
             externalSpeechDone = !usingVoice;
 
             float textDuration = Mathf.Clamp(fullText.Length * 0.042f, 2.4f, 8.0f);
@@ -432,8 +459,8 @@ namespace Eidos
             {
                 StateMachine.ApplyAffectiveTurn(
                     emotion,
-                    response.valence,
-                    response.arousal,
+                    valence,
+                    arousal,
                     gesture,
                     response.intensity > 0f ? response.intensity : 0.78f,
                     response.speech_cadence,

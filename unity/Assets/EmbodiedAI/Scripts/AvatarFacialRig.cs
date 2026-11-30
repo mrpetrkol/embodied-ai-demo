@@ -23,8 +23,6 @@ namespace Eidos
         private Transform leftBrow;
         private Transform rightBrow;
         private Transform[] mouthBars;
-        private Transform chestCore;
-        private Transform chestOuterRing;
 
         private Material visorMaterial;
         private Material maskMaterial;
@@ -32,7 +30,6 @@ namespace Eidos
         private Material pupilMaterial;
         private Material browMaterial;
         private Material mouthMaterial;
-        private Material chestCoreMaterial;
 
         private float blinkTimer = 2.6f;
         private float blinkProgress = 0f;
@@ -92,7 +89,6 @@ namespace Eidos
             pupilMaterial = CreateMaterial(litShader, Color.white, 0.95f, 0.0f, Color.white * 3.4f);
             browMaterial = CreateMaterial(litShader, initialAccent, 0.45f, 0.1f, initialAccent * 1.85f);
             mouthMaterial = CreateMaterial(litShader, initialAccent, 0.4f, 0.1f, initialAccent * 2.0f);
-            chestCoreMaterial = CreateMaterial(litShader, initialAccent, 0.8f, 0.2f, initialAccent * 2.6f);
 
             GameObject rootGo = new GameObject("EidosVisorRig");
             rigRoot = rootGo.transform;
@@ -120,8 +116,6 @@ namespace Eidos
                 bar.transform.localScale = new Vector3(0.0042f, 0.0024f, 0.0030f);
                 mouthBars[i] = bar.transform;
             }
-
-            BuildChestResonator(litShader);
         }
 
         private Transform CreateEye(
@@ -167,29 +161,6 @@ namespace Eidos
             capsule.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
             capsule.transform.localScale = new Vector3(0.0036f, 0.0135f, 0.0036f);
             return holder.transform;
-        }
-
-        private void BuildChestResonator(Shader litShader)
-        {
-            if (UpperChestBone == null) return;
-            Transform existing = UpperChestBone.Find("EidosChestCore");
-            if (existing != null) Destroy(existing.gameObject);
-
-            GameObject coreAnchor = new GameObject("EidosChestCore");
-            coreAnchor.transform.SetParent(UpperChestBone, false);
-            coreAnchor.transform.localPosition = new Vector3(0f, 0.078f, 0.149f);
-            coreAnchor.transform.localRotation = Quaternion.Euler(2f, 0f, 0f);
-
-            Material bezelMat = CreateMaterial(litShader, new Color(0.06f, 0.08f, 0.12f, 1f), 0.82f, 0.78f, Color.black);
-            GameObject outerRing = CreatePrimitiveNoCollider(PrimitiveType.Cylinder, "CoreBezel", coreAnchor.transform, bezelMat);
-            outerRing.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            outerRing.transform.localScale = new Vector3(0.062f, 0.0065f, 0.062f);
-            chestOuterRing = outerRing.transform;
-
-            GameObject core = CreatePrimitiveNoCollider(PrimitiveType.Sphere, "CoreNode", coreAnchor.transform, chestCoreMaterial);
-            core.transform.localPosition = new Vector3(0f, 0f, 0.0042f);
-            core.transform.localScale = new Vector3(0.036f, 0.036f, 0.012f);
-            chestCore = core.transform;
         }
 
         private void Update()
@@ -432,17 +403,6 @@ namespace Eidos
             ApplyEmissive(eyeHaloMaterial, accent, 2.35f * breathe * thinkPulse);
             ApplyEmissive(browMaterial, Color.Lerp(accent, Color.white, 0.20f), 1.85f * breathe);
             ApplyEmissive(mouthMaterial, Color.Lerp(accent, Color.white, 0.16f), 2.0f * speakBoost);
-            ApplyEmissive(chestCoreMaterial, accent, 2.5f * breathe * thinkPulse * (0.9f + StateMachine.SpeechEnergy * 0.4f));
-
-            if (chestCore != null)
-            {
-                float s = 0.036f * (0.94f + 0.08f * Mathf.Sin(Time.time * 2.1f) + StateMachine.SpeechEnergy * 0.10f);
-                chestCore.localScale = new Vector3(s, s, 0.012f);
-            }
-            if (chestOuterRing != null)
-            {
-                chestOuterRing.localRotation = Quaternion.Euler(90f, Time.time * (StateMachine.Phase == AgentPhase.Thinking ? 65f : 12f), 0f);
-            }
         }
 
         private static void ApplyEmissive(Material mat, Color color, float intensity)
