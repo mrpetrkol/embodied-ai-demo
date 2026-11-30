@@ -1,0 +1,11 @@
+backend/.venv/
+backend/.pytest_cache/
+backend/.env
+backend/**/__pycache__/
+*.pyc
+.DS_Store
+unity/Library/
+unity/Temp/
+unity/Obj/
+unity/Logs/
+unity/UserSettings/

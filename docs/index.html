@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EIDOS-01 — Embodied Affective Dialogue Prototype</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #090d16;
+      color: #e6eef9;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    }
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+    }
+    #unity-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #090d16;
+    }
+    #loader {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 42%, #10192b 0%, #090d16 70%);
+      transition: opacity 0.35s ease;
+      z-index: 10;
+    }
+    #loader.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .brand {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      margin-bottom: 6px;
+    }
+    .sub {
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      color: #7e97b8;
+      margin-bottom: 22px;
+    }
+    .bar-track {
+      width: 260px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(126, 151, 184, 0.2);
+      overflow: hidden;
+    }
+    .bar-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #2596e8, #38d9ff);
+      transition: width 0.12s linear;
+    }
+    #banner {
+      position: absolute;
+      left: 50%;
+      top: 16px;
+      transform: translateX(-50%);
+      max-width: 560px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      display: none;
+      z-index: 20;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="loader">
+      <div class="brand">EIDOS-01</div>
+      <div class="sub">LOADING WEBGL RUNTIME</div>
+      <div class="bar-track"><div id="bar-fill" class="bar-fill"></div></div>
+    </div>
+    <div id="banner"></div>
+  </div>
+  <script>
+    const canvas = document.getElementById("unity-canvas");
+    const loader = document.getElementById("loader");
+    const barFill = document.getElementById("bar-fill");
+    const banner = document.getElementById("banner");
+
+    function showBanner(msg, type) {
+      banner.textContent = msg;
+      banner.style.display = "block";
+      banner.style.background = type === "error" ? "rgba(180, 38, 48, 0.92)" : "rgba(176, 122, 24, 0.92)";
+      if (type !== "error") {
+        setTimeout(() => { banner.style.display = "none"; }, 5000);
+      }
+    }
+
+    const config = {
+      arguments: [],
+      dataUrl: "Build/docs.data.unityweb",
+      frameworkUrl: "Build/docs.framework.js.unityweb",
+      codeUrl: "Build/docs.wasm.unityweb",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: "Embodied AI Prototype",
+      productName: "EIDOS-01",
+      productVersion: "1.0.0",
+      showBanner: showBanner
+    };
+
+    const script = document.createElement("script");
+    script.src = "Build/docs.loader.js";
+    script.onload = () => {
+      createUnityInstance(canvas, config, (progress) => {
+        barFill.style.width = Math.round(progress * 100) + "%";
+      }).then(() => {
+        loader.classList.add("hidden");
+      }).catch((err) => {
+        showBanner(String(err), "error");
+      });
+    };
+    document.body.appendChild(script);
+  </script>
+</body>
+</html>

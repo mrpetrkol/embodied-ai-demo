@@ -1,0 +1,894 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Eidos
+{
+    public class CircumplexPlotElement : VisualElement
+    {
+        private Vector2 currentPoint = new Vector2(0.2f, 0.15f);
+        private Color accentColor = new Color(0.20f, 0.78f, 1.0f);
+        private readonly List<Vector2> trail = new List<Vector2>();
+
+        public CircumplexPlotElement()
+        {
+            style.height = 122;
+            style.width = Length.Percent(100);
+            style.backgroundColor = new Color(0.03f, 0.045f, 0.075f, 0.92f);
+            style.borderTopLeftRadius = 8;
+            style.borderTopRightRadius = 8;
+            style.borderBottomLeftRadius = 8;
+            style.borderBottomRightRadius = 8;
+            style.borderLeftWidth = 1;
+            style.borderRightWidth = 1;
+            style.borderTopWidth = 1;
+            style.borderBottomWidth = 1;
+            Color border = new Color(0.24f, 0.36f, 0.52f, 0.38f);
+            style.borderLeftColor = border;
+            style.borderRightColor = border;
+            style.borderTopColor = border;
+            style.borderBottomColor = border;
+            style.marginTop = 6;
+            style.marginBottom = 8;
+            style.overflow = Overflow.Hidden;
+
+            AddQuadrantLabel("ALERT", 6, 4, true, true);
+            AddQuadrantLabel("JOYFUL", 6, 4, false, true);
+            AddQuadrantLabel("SKEPTICAL", 6, 4, true, false);
+            AddQuadrantLabel("CALM", 6, 4, false, false);
+
+            generateVisualContent += OnGenerateVisualContent;
+        }
+
+        public void SetData(float valence, float arousal, Color accent, IReadOnlyList<Vector2> history)
+        {
+            currentPoint = new Vector2(valence, arousal);
+            accentColor = accent;
+            trail.Clear();
+            if (history != null)
+            {
+                for (int i = 0; i < history.Count; i++)
+                {
+                    trail.Add(history[i]);
+                }
+            }
+            MarkDirtyRepaint();
+        }
+
+        private void AddQuadrantLabel(string text, float xPad, float yPad, bool left, bool top)
+        {
+            Label lbl = new Label(text);
+            lbl.style.position = Position.Absolute;
+            lbl.style.fontSize = 8;
+            lbl.style.letterSpacing = 1.1f;
+            lbl.style.color = new Color(0.55f, 0.66f, 0.80f, 0.58f);
+            if (left) lbl.style.left = xPad; else lbl.style.right = xPad;
+            if (top) lbl.style.top = yPad; else lbl.style.bottom = yPad;
+            Add(lbl);
+        }
+
+        private void OnGenerateVisualContent(MeshGenerationContext ctx)
+        {
+            float w = contentRect.width;
+            float h = contentRect.height;
+            if (w < 20f || h < 20f) return;
+
+            Painter2D p = ctx.painter2D;
+            Vector2 center = new Vector2(w * 0.5f, h * 0.5f);
+            float radius = Mathf.Min(w, h) * 0.42f;
+
+            p.lineWidth = 1f;
+            p.strokeColor = new Color(0.32f, 0.46f, 0.64f, 0.24f);
+            p.BeginPath();
+            p.Arc(center, radius, Angle.Degrees(0), Angle.Degrees(360));
+            p.Stroke();
+
+            p.BeginPath();
+            p.Arc(center, radius * 0.5f, Angle.Degrees(0), Angle.Degrees(360));
+            p.Stroke();
+
+            p.strokeColor = new Color(0.36f, 0.52f, 0.72f, 0.30f);
+            p.BeginPath();
+            p.MoveTo(new Vector2(center.x - radius - 8f, center.y));
+            p.LineTo(new Vector2(center.x + radius + 8f, center.y));
+            p.MoveTo(new Vector2(center.x, center.y - radius - 8f));
+            p.LineTo(new Vector2(center.x, center.y + radius + 8f));
+            p.Stroke();
+
+            if (trail.Count > 1)
+            {
+                for (int i = 1; i < trail.Count; i++)
+                {
+                    float alpha = (i / (float)trail.Count) * 0.65f;
+                    p.strokeColor = new Color(accentColor.r, accentColor.g, accentColor.b, alpha);
+                    p.lineWidth = 1.6f;
+                    Vector2 a = MapToCanvas(trail[i - 1], center, radius);
+                    Vector2 b = MapToCanvas(trail[i], center, radius);
+                    p.BeginPath();
+                    p.MoveTo(a);
+                    p.LineTo(b);
+                    p.Stroke();
+                }
+            }
+
+            Vector2 live = MapToCanvas(currentPoint, center, radius);
+            p.fillColor = new Color(accentColor.r, accentColor.g, accentColor.b, 0.26f);
+            p.BeginPath();
+            p.Arc(live, 9.5f, Angle.Degrees(0), Angle.Degrees(360));
+            p.Fill();
+
+            p.fillColor = accentColor;
+            p.BeginPath();
+            p.Arc(live, 4.5f, Angle.Degrees(0), Angle.Degrees(360));
+            p.Fill();
+
+            p.fillColor = Color.white;
+            p.BeginPath();
+            p.Arc(live, 2.0f, Angle.Degrees(0), Angle.Degrees(360));
+            p.Fill();
+        }
+
+        private static Vector2 MapToCanvas(Vector2 va, Vector2 center, float radius)
+        {
+            return new Vector2(
+                center.x + Mathf.Clamp(va.x, -1f, 1f) * radius,
+                center.y - Mathf.Clamp(va.y, -1f, 1f) * radius
+            );
+        }
+    }
+
+    public class EidosHudController : MonoBehaviour
+    {
+        public UIDocument Document;
+        public Font UiFont;
+
+        public event Action<string> OnSubmitMessage;
+        public event Action OnUserTyping;
+        public event Action OnResetConversation;
+        public event Action OnResetCamera;
+        public event Action<bool, string> OnBackendSettingsChanged;
+        public event Action<string> OnPingBackendRequested;
+        public event Action<EmotionState, GestureType> OnStimulusRequested;
+
+        public bool IsPointerOverUi => hoveredPanels > 0;
+
+        private int hoveredPanels = 0;
+        private bool telemetryExpanded = true;
+        private bool backendModeEnabled = false;
+
+        private Label modeBadgeLabel;
+        private VisualElement modeBadgePill;
+        private Label phasePillLabel;
+        private VisualElement phaseDot;
+
+        private VisualElement telemetryBody;
+        private Button telemetryToggleBtn;
+        private CircumplexPlotElement circumplexPlot;
+        private Label emotionValueLabel;
+        private Label gestureValueLabel;
+        private Label latencyValueLabel;
+        private Label providerValueLabel;
+        private VisualElement valenceFill;
+        private VisualElement arousalFill;
+        private VisualElement speechFill;
+        private Label valenceNumLabel;
+        private Label arousalNumLabel;
+        private Label speechNumLabel;
+
+        private Button localModeBtn;
+        private Button backendModeBtn;
+        private TextField backendUrlField;
+        private Label backendStatusLabel;
+
+        private ScrollView transcriptScroll;
+        private TextField inputField;
+        private Button sendBtn;
+        private Label activeStreamingLabel;
+
+        private readonly Color panelBg = new Color(0.043f, 0.062f, 0.098f, 0.84f);
+        private readonly Color cardBg = new Color(0.072f, 0.102f, 0.156f, 0.78f);
+        private readonly Color borderColor = new Color(0.32f, 0.46f, 0.66f, 0.30f);
+        private readonly Color textPrimary = new Color(0.92f, 0.95f, 0.99f, 1f);
+        private readonly Color textMuted = new Color(0.56f, 0.67f, 0.81f, 1f);
+        private readonly Color ethBlue = new Color(0.18f, 0.68f, 0.98f, 1f);
+
+        private void OnEnable()
+        {
+            if (Document == null) Document = GetComponent<UIDocument>();
+            if (Document == null) return;
+            BuildInterface();
+        }
+
+        private void BuildInterface()
+        {
+            VisualElement root = Document.rootVisualElement;
+            root.Clear();
+            root.pickingMode = PickingMode.Ignore;
+            root.style.flexGrow = 1;
+            root.style.width = Length.Percent(100);
+            root.style.height = Length.Percent(100);
+            root.style.color = textPrimary;
+            if (UiFont != null)
+            {
+                root.style.unityFontDefinition = FontDefinition.FromFont(UiFont);
+            }
+
+            BuildTopHeader(root);
+            BuildTelemetryDrawer(root);
+            BuildDialogueDock(root);
+            SetModeBadge(true, "local_rule_engine");
+        }
+
+        private void BuildTopHeader(VisualElement root)
+        {
+            VisualElement header = CreateGlassPanel();
+            header.style.position = Position.Absolute;
+            header.style.left = 18;
+            header.style.top = 16;
+            header.style.flexDirection = FlexDirection.Row;
+            header.style.alignItems = Align.Center;
+            header.style.paddingLeft = 14;
+            header.style.paddingRight = 12;
+            header.style.paddingTop = 9;
+            header.style.paddingBottom = 9;
+            RegisterHoverGuard(header);
+
+            VisualElement titleCol = new VisualElement();
+            titleCol.style.marginRight = 14;
+
+            Label title = new Label("EIDOS-01");
+            title.style.fontSize = 15;
+            title.style.unityFontStyleAndWeight = FontStyle.Bold;
+            title.style.letterSpacing = 1.6f;
+            title.style.color = textPrimary;
+            titleCol.Add(title);
+
+            Label subtitle = new Label("EMBODIED AFFECTIVE DIALOGUE PROTOTYPE");
+            subtitle.style.fontSize = 9;
+            subtitle.style.letterSpacing = 1.2f;
+            subtitle.style.color = textMuted;
+            titleCol.Add(subtitle);
+            header.Add(titleCol);
+
+            modeBadgePill = new VisualElement();
+            modeBadgePill.style.paddingLeft = 9;
+            modeBadgePill.style.paddingRight = 9;
+            modeBadgePill.style.paddingTop = 4;
+            modeBadgePill.style.paddingBottom = 4;
+            modeBadgePill.style.borderTopLeftRadius = 12;
+            modeBadgePill.style.borderTopRightRadius = 12;
+            modeBadgePill.style.borderBottomLeftRadius = 12;
+            modeBadgePill.style.borderBottomRightRadius = 12;
+            modeBadgePill.style.marginRight = 8;
+
+            modeBadgeLabel = new Label("SIMULATED LOCAL");
+            modeBadgeLabel.style.fontSize = 10;
+            modeBadgeLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
+            modeBadgeLabel.style.letterSpacing = 0.8f;
+            modeBadgePill.Add(modeBadgeLabel);
+            header.Add(modeBadgePill);
+
+            VisualElement phasePill = new VisualElement();
+            phasePill.style.flexDirection = FlexDirection.Row;
+            phasePill.style.alignItems = Align.Center;
+            phasePill.style.backgroundColor = cardBg;
+            phasePill.style.paddingLeft = 9;
+            phasePill.style.paddingRight = 9;
+            phasePill.style.paddingTop = 4;
+            phasePill.style.paddingBottom = 4;
+            phasePill.style.borderTopLeftRadius = 12;
+            phasePill.style.borderTopRightRadius = 12;
+            phasePill.style.borderBottomLeftRadius = 12;
+            phasePill.style.borderBottomRightRadius = 12;
+            phasePill.style.marginRight = 8;
+
+            phaseDot = new VisualElement();
+            phaseDot.style.width = 7;
+            phaseDot.style.height = 7;
+            phaseDot.style.borderTopLeftRadius = 4;
+            phaseDot.style.borderTopRightRadius = 4;
+            phaseDot.style.borderBottomLeftRadius = 4;
+            phaseDot.style.borderBottomRightRadius = 4;
+            phaseDot.style.backgroundColor = ethBlue;
+            phaseDot.style.marginRight = 6;
+            phasePill.Add(phaseDot);
+
+            phasePillLabel = new Label("IDLE");
+            phasePillLabel.style.fontSize = 10;
+            phasePillLabel.style.letterSpacing = 0.8f;
+            phasePillLabel.style.color = textPrimary;
+            phasePill.Add(phasePillLabel);
+            header.Add(phasePill);
+
+            Button resetCamBtn = CreateChipButton("Reset View", () => OnResetCamera?.Invoke());
+            resetCamBtn.style.marginBottom = 0;
+            resetCamBtn.style.marginRight = 0;
+            header.Add(resetCamBtn);
+
+            root.Add(header);
+        }
+
+        private void BuildTelemetryDrawer(VisualElement root)
+        {
+            VisualElement panel = CreateGlassPanel();
+            panel.style.position = Position.Absolute;
+            panel.style.right = 18;
+            panel.style.top = 16;
+            panel.style.width = 286;
+            panel.style.paddingLeft = 13;
+            panel.style.paddingRight = 13;
+            panel.style.paddingTop = 10;
+            panel.style.paddingBottom = 11;
+            RegisterHoverGuard(panel);
+
+            VisualElement topRow = new VisualElement();
+            topRow.style.flexDirection = FlexDirection.Row;
+            topRow.style.justifyContent = Justify.SpaceBetween;
+            topRow.style.alignItems = Align.Center;
+
+            Label heading = new Label("AFFECTIVE TELEMETRY");
+            heading.style.fontSize = 10;
+            heading.style.unityFontStyleAndWeight = FontStyle.Bold;
+            heading.style.letterSpacing = 1.3f;
+            heading.style.color = ethBlue;
+            topRow.Add(heading);
+
+            telemetryToggleBtn = CreateChipButton("Hide", ToggleTelemetry);
+            telemetryToggleBtn.style.marginBottom = 0;
+            telemetryToggleBtn.style.marginRight = 0;
+            topRow.Add(telemetryToggleBtn);
+            panel.Add(topRow);
+
+            telemetryBody = new VisualElement();
+            telemetryBody.style.marginTop = 4;
+
+            circumplexPlot = new CircumplexPlotElement();
+            telemetryBody.Add(circumplexPlot);
+
+            emotionValueLabel = AddKeyValueRow(telemetryBody, "Emotion", "Curious");
+            gestureValueLabel = AddKeyValueRow(telemetryBody, "Gesture", "Idle Posture");
+            latencyValueLabel = AddKeyValueRow(telemetryBody, "Turn Latency", "0 ms");
+            providerValueLabel = AddKeyValueRow(telemetryBody, "Engine", "local_rule_engine");
+
+            valenceFill = AddMeterBar(telemetryBody, "Valence", out valenceNumLabel);
+            arousalFill = AddMeterBar(telemetryBody, "Arousal", out arousalNumLabel);
+            speechFill = AddMeterBar(telemetryBody, "Vocal Env", out speechNumLabel);
+
+            Label stimHeader = new Label("BEHAVIOR STIMULUS");
+            stimHeader.style.fontSize = 9;
+            stimHeader.style.letterSpacing = 1.1f;
+            stimHeader.style.color = textMuted;
+            stimHeader.style.marginTop = 8;
+            stimHeader.style.marginBottom = 5;
+            telemetryBody.Add(stimHeader);
+
+            VisualElement stimWrap = new VisualElement();
+            stimWrap.style.flexDirection = FlexDirection.Row;
+            stimWrap.style.flexWrap = Wrap.Wrap;
+            stimWrap.Add(CreateChipButton("Greet", () => OnStimulusRequested?.Invoke(EmotionState.Joyful, GestureType.Greet)));
+            stimWrap.Add(CreateChipButton("Explain", () => OnStimulusRequested?.Invoke(EmotionState.Curious, GestureType.Explain)));
+            stimWrap.Add(CreateChipButton("Ponder", () => OnStimulusRequested?.Invoke(EmotionState.Thoughtful, GestureType.Ponder)));
+            stimWrap.Add(CreateChipButton("Empathy", () => OnStimulusRequested?.Invoke(EmotionState.Empathetic, GestureType.Empathy)));
+            stimWrap.Add(CreateChipButton("Surprise", () => OnStimulusRequested?.Invoke(EmotionState.Surprised, GestureType.Surprise)));
+            stimWrap.Add(CreateChipButton("Skeptical", () => OnStimulusRequested?.Invoke(EmotionState.Skeptical, GestureType.Skeptical)));
+            telemetryBody.Add(stimWrap);
+
+            Label connHeader = new Label("INFERENCE TRANSPORT");
+            connHeader.style.fontSize = 9;
+            connHeader.style.letterSpacing = 1.1f;
+            connHeader.style.color = textMuted;
+            connHeader.style.marginTop = 8;
+            connHeader.style.marginBottom = 5;
+            telemetryBody.Add(connHeader);
+
+            VisualElement modeRow = new VisualElement();
+            modeRow.style.flexDirection = FlexDirection.Row;
+            modeRow.style.marginBottom = 6;
+
+            localModeBtn = CreateChipButton("Local Demo", () => SelectBackendMode(false));
+            localModeBtn.style.flexGrow = 1;
+            backendModeBtn = CreateChipButton("Python API", () => SelectBackendMode(true));
+            backendModeBtn.style.flexGrow = 1;
+            backendModeBtn.style.marginRight = 0;
+            modeRow.Add(localModeBtn);
+            modeRow.Add(backendModeBtn);
+            telemetryBody.Add(modeRow);
+
+            VisualElement urlRow = new VisualElement();
+            urlRow.style.flexDirection = FlexDirection.Row;
+            urlRow.style.alignItems = Align.Center;
+
+            backendUrlField = new TextField();
+            backendUrlField.value = "http://localhost:8000";
+            backendUrlField.style.flexGrow = 1;
+            backendUrlField.style.marginRight = 6;
+            backendUrlField.style.fontSize = 11;
+            StyleTextField(backendUrlField);
+            backendUrlField.RegisterValueChangedCallback(evt =>
+            {
+                if (backendModeEnabled) OnBackendSettingsChanged?.Invoke(true, evt.newValue);
+            });
+            urlRow.Add(backendUrlField);
+
+            Button pingBtn = CreateChipButton("Ping", () => OnPingBackendRequested?.Invoke(backendUrlField.value));
+            pingBtn.style.marginBottom = 0;
+            pingBtn.style.marginRight = 0;
+            urlRow.Add(pingBtn);
+            telemetryBody.Add(urlRow);
+
+            backendStatusLabel = new Label("Standalone local engine active.");
+            backendStatusLabel.style.fontSize = 10;
+            backendStatusLabel.style.color = textMuted;
+            backendStatusLabel.style.marginTop = 5;
+            backendStatusLabel.style.whiteSpace = WhiteSpace.Normal;
+            telemetryBody.Add(backendStatusLabel);
+
+            panel.Add(telemetryBody);
+            root.Add(panel);
+            RefreshModeToggleStyles();
+        }
+
+        private void BuildDialogueDock(VisualElement root)
+        {
+            VisualElement dock = CreateGlassPanel();
+            dock.style.position = Position.Absolute;
+            dock.style.left = 18;
+            dock.style.bottom = 16;
+            dock.style.width = 418;
+            dock.style.paddingLeft = 14;
+            dock.style.paddingRight = 14;
+            dock.style.paddingTop = 10;
+            dock.style.paddingBottom = 12;
+            RegisterHoverGuard(dock);
+
+            VisualElement dockHeader = new VisualElement();
+            dockHeader.style.flexDirection = FlexDirection.Row;
+            dockHeader.style.justifyContent = Justify.SpaceBetween;
+            dockHeader.style.alignItems = Align.Center;
+            dockHeader.style.marginBottom = 6;
+
+            Label logLabel = new Label("CONVERSATIONAL STREAM");
+            logLabel.style.fontSize = 10;
+            logLabel.style.unityFontStyleAndWeight = FontStyle.Bold;
+            logLabel.style.letterSpacing = 1.2f;
+            logLabel.style.color = ethBlue;
+            dockHeader.Add(logLabel);
+
+            Button resetBtn = CreateChipButton("Reset", () => OnResetConversation?.Invoke());
+            resetBtn.style.marginBottom = 0;
+            resetBtn.style.marginRight = 0;
+            dockHeader.Add(resetBtn);
+            dock.Add(dockHeader);
+
+            transcriptScroll = new ScrollView(ScrollViewMode.Vertical);
+            transcriptScroll.style.height = 138;
+            transcriptScroll.style.backgroundColor = new Color(0.025f, 0.036f, 0.060f, 0.72f);
+            transcriptScroll.style.borderTopLeftRadius = 8;
+            transcriptScroll.style.borderTopRightRadius = 8;
+            transcriptScroll.style.borderBottomLeftRadius = 8;
+            transcriptScroll.style.borderBottomRightRadius = 8;
+            transcriptScroll.style.paddingLeft = 9;
+            transcriptScroll.style.paddingRight = 9;
+            transcriptScroll.style.paddingTop = 7;
+            transcriptScroll.style.paddingBottom = 7;
+            transcriptScroll.style.marginBottom = 8;
+            dock.Add(transcriptScroll);
+
+            VisualElement promptWrap = new VisualElement();
+            promptWrap.style.flexDirection = FlexDirection.Row;
+            promptWrap.style.flexWrap = Wrap.Wrap;
+            promptWrap.style.marginBottom = 6;
+
+            AddQuickPrompt(promptWrap, "Introduce yourself", "Hello, please introduce yourself.");
+            AddQuickPrompt(promptWrap, "Spacetime", "Explain spacetime curvature like Digital Einstein.");
+            AddQuickPrompt(promptWrap, "Affect model", "How do you model emotion and valence-arousal?");
+            AddQuickPrompt(promptWrap, "Real LLM?", "Wait, are you actually powered by an LLM?");
+            AddQuickPrompt(promptWrap, "Overwhelmed", "I'm feeling a bit overwhelmed with deadlines today.");
+            AddQuickPrompt(promptWrap, "Surprise me", "Tell me something surprising about digital humans!");
+            dock.Add(promptWrap);
+
+            VisualElement inputRow = new VisualElement();
+            inputRow.style.flexDirection = FlexDirection.Row;
+            inputRow.style.alignItems = Align.Center;
+
+            inputField = new TextField();
+            inputField.value = string.Empty;
+            inputField.style.flexGrow = 1;
+            inputField.style.marginRight = 8;
+            inputField.style.height = 34;
+            inputField.style.fontSize = 12;
+            StyleTextField(inputField);
+            inputField.RegisterValueChangedCallback(evt =>
+            {
+                if (!string.IsNullOrEmpty(evt.newValue)) OnUserTyping?.Invoke();
+            });
+            inputField.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter)
+                {
+                    SubmitCurrentInput();
+                    evt.StopPropagation();
+                }
+            });
+            inputRow.Add(inputField);
+
+            sendBtn = new Button(SubmitCurrentInput);
+            sendBtn.text = "Send";
+            sendBtn.style.height = 34;
+            sendBtn.style.paddingLeft = 16;
+            sendBtn.style.paddingRight = 16;
+            sendBtn.style.borderTopLeftRadius = 7;
+            sendBtn.style.borderTopRightRadius = 7;
+            sendBtn.style.borderBottomLeftRadius = 7;
+            sendBtn.style.borderBottomRightRadius = 7;
+            sendBtn.style.backgroundColor = new Color(0.14f, 0.56f, 0.88f, 0.95f);
+            sendBtn.style.color = Color.white;
+            sendBtn.style.unityFontStyleAndWeight = FontStyle.Bold;
+            sendBtn.style.fontSize = 12;
+            sendBtn.style.borderLeftWidth = 0;
+            sendBtn.style.borderRightWidth = 0;
+            sendBtn.style.borderTopWidth = 0;
+            sendBtn.style.borderBottomWidth = 0;
+            inputRow.Add(sendBtn);
+
+            dock.Add(inputRow);
+            root.Add(dock);
+        }
+
+        private void AddQuickPrompt(VisualElement parent, string shortTitle, string fullMessage)
+        {
+            Button chip = CreateChipButton(shortTitle, () => OnSubmitMessage?.Invoke(fullMessage));
+            parent.Add(chip);
+        }
+
+        private void SubmitCurrentInput()
+        {
+            if (inputField == null) return;
+            string text = (inputField.value ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(text)) return;
+            inputField.value = string.Empty;
+            OnSubmitMessage?.Invoke(text);
+        }
+
+        public void SetInputEnabled(bool enabled)
+        {
+            if (sendBtn != null) sendBtn.SetEnabled(enabled);
+        }
+
+        public void AppendUserMessage(string text)
+        {
+            AddTranscriptBubble("YOU", text, new Color(0.76f, 0.84f, 0.94f), new Color(0.11f, 0.16f, 0.24f, 0.9f), null);
+        }
+
+        public Label BeginAgentMessage(EmotionState emotion, bool simulated, int latencyMs)
+        {
+            string meta = (simulated ? "SIM" : "LLM") + " • " + emotion.ToString().ToUpperInvariant() + " • " + latencyMs + "ms";
+            Color accent = AffectiveCatalog.GetAccentColor(emotion);
+            activeStreamingLabel = AddTranscriptBubble("EIDOS-01", string.Empty, accent, new Color(0.06f, 0.10f, 0.17f, 0.92f), meta);
+            return activeStreamingLabel;
+        }
+
+        public void UpdateStreamingText(string partialText)
+        {
+            if (activeStreamingLabel == null) return;
+            activeStreamingLabel.text = partialText;
+            ScrollToBottom();
+        }
+
+        public void ClearTranscript()
+        {
+            if (transcriptScroll != null) transcriptScroll.Clear();
+            activeStreamingLabel = null;
+        }
+
+        public void SetBackendStatus(string message, bool isError)
+        {
+            if (backendStatusLabel == null) return;
+            backendStatusLabel.text = message;
+            backendStatusLabel.style.color = isError
+                ? new Color(1.0f, 0.54f, 0.48f)
+                : new Color(0.45f, 0.90f, 0.72f);
+        }
+
+        public void SetModeBadge(bool simulated, string provider)
+        {
+            if (modeBadgeLabel == null || modeBadgePill == null) return;
+
+            if (simulated)
+            {
+                modeBadgeLabel.text = provider == "python_rule_fallback" ? "PYTHON SIMULATED" : "SIMULATED LOCAL";
+                modeBadgeLabel.style.color = new Color(1.0f, 0.84f, 0.45f);
+                modeBadgePill.style.backgroundColor = new Color(0.32f, 0.22f, 0.06f, 0.88f);
+            }
+            else
+            {
+                string shortProv = string.IsNullOrEmpty(provider) ? "PYTHON LLM" : provider.ToUpperInvariant();
+                if (shortProv.Length > 20) shortProv = shortProv.Substring(0, 20);
+                modeBadgeLabel.text = "LIVE: " + shortProv;
+                modeBadgeLabel.style.color = new Color(0.40f, 0.96f, 0.76f);
+                modeBadgePill.style.backgroundColor = new Color(0.06f, 0.28f, 0.22f, 0.90f);
+            }
+
+            if (providerValueLabel != null)
+            {
+                providerValueLabel.text = string.IsNullOrEmpty(provider) ? "local_rule_engine" : provider;
+            }
+        }
+
+        public void UpdateTelemetry(AffectiveStateMachine state, int lastLatencyMs)
+        {
+            if (state == null || circumplexPlot == null) return;
+
+            Color accent = state.CurrentAccentColor;
+            circumplexPlot.SetData(state.Valence, state.Arousal, accent, state.Trajectory);
+
+            if (phasePillLabel != null) phasePillLabel.text = state.Phase.ToString().ToUpperInvariant();
+            if (phaseDot != null) phaseDot.style.backgroundColor = accent;
+
+            if (emotionValueLabel != null)
+            {
+                emotionValueLabel.text = state.CurrentEmotion.ToString();
+                emotionValueLabel.style.color = accent;
+            }
+            if (gestureValueLabel != null)
+            {
+                gestureValueLabel.text = AffectiveCatalog.ToDisplayGesture(state.ActiveGesture);
+            }
+            if (latencyValueLabel != null)
+            {
+                latencyValueLabel.text = lastLatencyMs + " ms";
+            }
+
+            UpdateSignedBar(valenceFill, valenceNumLabel, state.Valence, accent);
+            UpdateSignedBar(arousalFill, arousalNumLabel, state.Arousal, accent);
+            UpdateUnsignedBar(speechFill, speechNumLabel, state.SpeechEnergy, accent);
+        }
+
+        private void SelectBackendMode(bool useBackend)
+        {
+            backendModeEnabled = useBackend;
+            RefreshModeToggleStyles();
+            OnBackendSettingsChanged?.Invoke(useBackend, backendUrlField != null ? backendUrlField.value : "http://localhost:8000");
+        }
+
+        private void RefreshModeToggleStyles()
+        {
+            if (localModeBtn == null || backendModeBtn == null) return;
+            localModeBtn.style.backgroundColor = !backendModeEnabled
+                ? new Color(0.14f, 0.46f, 0.76f, 0.92f)
+                : cardBg;
+            backendModeBtn.style.backgroundColor = backendModeEnabled
+                ? new Color(0.10f, 0.56f, 0.44f, 0.92f)
+                : cardBg;
+        }
+
+        private void ToggleTelemetry()
+        {
+            telemetryExpanded = !telemetryExpanded;
+            if (telemetryBody != null)
+            {
+                telemetryBody.style.display = telemetryExpanded ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (telemetryToggleBtn != null)
+            {
+                telemetryToggleBtn.text = telemetryExpanded ? "Hide" : "Show";
+            }
+        }
+
+        private Label AddTranscriptBubble(string speaker, string body, Color speakerColor, Color bubbleBg, string metaTag)
+        {
+            if (transcriptScroll == null) return null;
+
+            VisualElement card = new VisualElement();
+            card.style.backgroundColor = bubbleBg;
+            card.style.borderTopLeftRadius = 7;
+            card.style.borderTopRightRadius = 7;
+            card.style.borderBottomLeftRadius = 7;
+            card.style.borderBottomRightRadius = 7;
+            card.style.paddingLeft = 9;
+            card.style.paddingRight = 9;
+            card.style.paddingTop = 6;
+            card.style.paddingBottom = 7;
+            card.style.marginBottom = 6;
+
+            VisualElement top = new VisualElement();
+            top.style.flexDirection = FlexDirection.Row;
+            top.style.justifyContent = Justify.SpaceBetween;
+            top.style.marginBottom = 2;
+
+            Label sp = new Label(speaker);
+            sp.style.fontSize = 9;
+            sp.style.unityFontStyleAndWeight = FontStyle.Bold;
+            sp.style.letterSpacing = 1.0f;
+            sp.style.color = speakerColor;
+            top.Add(sp);
+
+            if (!string.IsNullOrEmpty(metaTag))
+            {
+                Label meta = new Label(metaTag);
+                meta.style.fontSize = 8;
+                meta.style.color = textMuted;
+                top.Add(meta);
+            }
+            card.Add(top);
+
+            Label txt = new Label(body);
+            txt.style.fontSize = 11.5f;
+            txt.style.color = textPrimary;
+            txt.style.whiteSpace = WhiteSpace.Normal;
+            card.Add(txt);
+
+            transcriptScroll.Add(card);
+            ScrollToBottom();
+            return txt;
+        }
+
+        private void ScrollToBottom()
+        {
+            if (transcriptScroll == null) return;
+            transcriptScroll.schedule.Execute(() =>
+            {
+                transcriptScroll.scrollOffset = new Vector2(0, 10000f);
+            });
+        }
+
+        private Label AddKeyValueRow(VisualElement parent, string key, string initialVal)
+        {
+            VisualElement row = new VisualElement();
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.justifyContent = Justify.SpaceBetween;
+            row.style.marginBottom = 3;
+
+            Label k = new Label(key);
+            k.style.fontSize = 10.5f;
+            k.style.color = textMuted;
+            row.Add(k);
+
+            Label v = new Label(initialVal);
+            v.style.fontSize = 10.5f;
+            v.style.unityFontStyleAndWeight = FontStyle.Bold;
+            v.style.color = textPrimary;
+            row.Add(v);
+
+            parent.Add(row);
+            return v;
+        }
+
+        private VisualElement AddMeterBar(VisualElement parent, string label, out Label valueLabel)
+        {
+            VisualElement wrap = new VisualElement();
+            wrap.style.marginTop = 4;
+
+            VisualElement top = new VisualElement();
+            top.style.flexDirection = FlexDirection.Row;
+            top.style.justifyContent = Justify.SpaceBetween;
+            top.style.marginBottom = 2;
+
+            Label lbl = new Label(label);
+            lbl.style.fontSize = 10;
+            lbl.style.color = textMuted;
+            top.Add(lbl);
+
+            valueLabel = new Label("0.00");
+            valueLabel.style.fontSize = 10;
+            valueLabel.style.color = textPrimary;
+            top.Add(valueLabel);
+            wrap.Add(top);
+
+            VisualElement track = new VisualElement();
+            track.style.height = 5;
+            track.style.backgroundColor = new Color(0.10f, 0.14f, 0.22f, 0.95f);
+            track.style.borderTopLeftRadius = 3;
+            track.style.borderTopRightRadius = 3;
+            track.style.borderBottomLeftRadius = 3;
+            track.style.borderBottomRightRadius = 3;
+            track.style.overflow = Overflow.Hidden;
+
+            VisualElement fill = new VisualElement();
+            fill.style.height = Length.Percent(100);
+            fill.style.width = Length.Percent(50);
+            fill.style.backgroundColor = ethBlue;
+            track.Add(fill);
+            wrap.Add(track);
+
+            parent.Add(wrap);
+            return fill;
+        }
+
+        private static void UpdateSignedBar(VisualElement fill, Label numLabel, float value, Color accent)
+        {
+            if (fill == null || numLabel == null) return;
+            float pct = Mathf.Clamp01((value + 1f) * 0.5f) * 100f;
+            fill.style.width = Length.Percent(pct);
+            fill.style.backgroundColor = accent;
+            numLabel.text = (value >= 0f ? "+" : "") + value.ToString("F2");
+        }
+
+        private static void UpdateUnsignedBar(VisualElement fill, Label numLabel, float value, Color accent)
+        {
+            if (fill == null || numLabel == null) return;
+            float pct = Mathf.Clamp01(value) * 100f;
+            fill.style.width = Length.Percent(pct);
+            fill.style.backgroundColor = accent;
+            numLabel.text = Mathf.RoundToInt(pct) + "%";
+        }
+
+        private VisualElement CreateGlassPanel()
+        {
+            VisualElement panel = new VisualElement();
+            panel.style.backgroundColor = panelBg;
+            panel.style.borderTopLeftRadius = 11;
+            panel.style.borderTopRightRadius = 11;
+            panel.style.borderBottomLeftRadius = 11;
+            panel.style.borderBottomRightRadius = 11;
+            panel.style.borderLeftWidth = 1;
+            panel.style.borderRightWidth = 1;
+            panel.style.borderTopWidth = 1;
+            panel.style.borderBottomWidth = 1;
+            panel.style.borderLeftColor = borderColor;
+            panel.style.borderRightColor = borderColor;
+            panel.style.borderTopColor = borderColor;
+            panel.style.borderBottomColor = borderColor;
+            return panel;
+        }
+
+        private Button CreateChipButton(string text, Action onClick)
+        {
+            Button btn = new Button(onClick);
+            btn.text = text;
+            btn.style.fontSize = 10;
+            btn.style.color = textPrimary;
+            btn.style.backgroundColor = cardBg;
+            btn.style.paddingLeft = 8;
+            btn.style.paddingRight = 8;
+            btn.style.paddingTop = 4;
+            btn.style.paddingBottom = 4;
+            btn.style.marginRight = 5;
+            btn.style.marginBottom = 5;
+            btn.style.borderTopLeftRadius = 6;
+            btn.style.borderTopRightRadius = 6;
+            btn.style.borderBottomLeftRadius = 6;
+            btn.style.borderBottomRightRadius = 6;
+            btn.style.borderLeftWidth = 1;
+            btn.style.borderRightWidth = 1;
+            btn.style.borderTopWidth = 1;
+            btn.style.borderBottomWidth = 1;
+            btn.style.borderLeftColor = borderColor;
+            btn.style.borderRightColor = borderColor;
+            btn.style.borderTopColor = borderColor;
+            btn.style.borderBottomColor = borderColor;
+            return btn;
+        }
+
+        private void StyleTextField(TextField field)
+        {
+            VisualElement input = field.Q("unity-text-input");
+            if (input != null)
+            {
+                input.style.backgroundColor = new Color(0.03f, 0.045f, 0.075f, 0.95f);
+                input.style.color = textPrimary;
+                input.style.borderTopLeftRadius = 7;
+                input.style.borderTopRightRadius = 7;
+                input.style.borderBottomLeftRadius = 7;
+                input.style.borderBottomRightRadius = 7;
+                input.style.borderLeftWidth = 1;
+                input.style.borderRightWidth = 1;
+                input.style.borderTopWidth = 1;
+                input.style.borderBottomWidth = 1;
+                input.style.borderLeftColor = borderColor;
+                input.style.borderRightColor = borderColor;
+                input.style.borderTopColor = borderColor;
+                input.style.borderBottomColor = borderColor;
+                input.style.paddingLeft = 9;
+                input.style.paddingRight = 9;
+            }
+        }
+
+        private void RegisterHoverGuard(VisualElement panel)
+        {
+            panel.RegisterCallback<PointerEnterEvent>(_ => hoveredPanels++);
+            panel.RegisterCallback<PointerLeaveEvent>(_ => hoveredPanels = Mathf.Max(0, hoveredPanels - 1));
+        }
+    }
+}
